@@ -50,8 +50,9 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/barangayconnect_test pyt
    - `SEED_DEMO=1` for a demo site with sample data, or `SHOW_DEMO_ACCOUNTS=0` for the real pilot
    Instead of typing the database and Supabase values, you can add Supabase from the Vercel Marketplace; the app also reads
    the `POSTGRES_URL` and `SUPABASE_URL`/`SUPABASE_SECRET_KEY` variables it sets.
-3. **Deploy.** The build step (`build.py`) creates the tables, the audit-log trigger, row level security and the
-   storage bucket. It is safe on every deploy and never deletes data.
+3. **Deploy.** On its first request after each start, the app creates any missing tables, the audit-log trigger,
+   row level security and the storage bucket (and demo data if `SEED_DEMO=1` and the database is empty). It never
+   deletes data. Set `AUTO_SETUP=0` to turn this off.
 4. Sign in as the admin and create the real staff accounts. (With demo data, the admin is `ADM-0002`, password `demo1234`;
    change it right away.)
 
@@ -67,6 +68,9 @@ What the app does for Supabase:
 Static files live in `public/static` so Vercel's CDN serves them; Bootstrap and the fonts are bundled, so no outside CDN is needed.
 Uploads are capped at 4 MB per request because Vercel limits request bodies to 4.5 MB.
 
+Dependencies are listed only in `requirements.txt`. Don't add a `pyproject.toml`: Vercel installs dependencies from it
+instead of `requirements.txt` when both exist.
+
 ## Code map
 
 | Path | What it holds |
@@ -78,7 +82,6 @@ Uploads are capped at 4 MB per request because Vercel limits request bodies to 4
 | `bcapp/views/resources.py` | Provider listings, barangay stock, provider accept/decline/handover |
 | `bcapp/views/admin.py`, `reports.py` | Accounts, verification, reports, CSV export, audit log |
 | `bcapp/storage.py` | Local (dev), private Supabase Storage, or private Vercel Blob |
-| `build.py` | Deploy-time database and bucket setup (run by Vercel) |
 | `bcapp/templates/` | Jinja pages translated from the prototype |
 | `tests/` | Workflow, permission, audit, upload and Supabase connection/storage tests |
 

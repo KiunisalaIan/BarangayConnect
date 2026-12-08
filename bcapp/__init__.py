@@ -1,12 +1,20 @@
+import logging
 import os
+import threading
 
-from dotenv import load_dotenv
-from flask import Flask
+from flask import Flask, render_template
 
-from .config import Config, engine_options
-from .extensions import csrf, db, login_manager
+try:  # Local development only; on Vercel the environment variables are set by the platform.
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    load_dotenv = None
+if load_dotenv:
+    load_dotenv()  # must run before .config reads os.environ
 
-load_dotenv()
+from .config import Config, engine_options  # noqa: E402
+from .extensions import csrf, db, login_manager  # noqa: E402
+
+log = logging.getLogger(__name__)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -41,4 +49,35 @@ def create_app(config_overrides=None):
     from . import cli, template_helpers
     cli.register(app)
     template_helpers.register(app)
+    _auto_setup(app)
     return app
+
+
+def _auto_setup(app):
+    """Prepare the database (and storage bucket) once per server start, on the first request.
+
+    Idempotent and guarded by a Postgres advisory lock, so parallel cold starts are safe.
+    Turn off with AUTO_SETUP=0 (for example once migrations are managed by hand).
+    """
+    if not app.config.get("AUTO_SETUP") or app.config.get("TESTING"):
+        return
+    state = {"done": False}
+    lock = threading.Lock()
+
+    @app.before_request
+    def _ensure_setup():
+        if state["done"]:
+            return None
+        with lock:
+            if state["done"]:
+                return None
+            from .cli import setup
+            try:
+                log.info("setup: %s", setup(seed_demo=app.config.get("SEED_DEMO")))
+            except Exception:
+                log.exception("Automatic database setup failed")
+                db.session.rollback()
+                return render_template("error.html", code=503, title="The app can't reach its database",
+                                       message="Check DATABASE_URL in the hosting settings, then reload."), 503
+            state["done"] = True
+        return None

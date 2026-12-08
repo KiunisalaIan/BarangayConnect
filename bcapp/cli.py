@@ -13,11 +13,20 @@ from .services import SYSTEM, apply_score, assign_account_id, assign_request_ref
 DEMO_PASSWORD = "demo1234"
 
 
+SETUP_LOCK_ID = 727274  # arbitrary constant for pg_advisory_xact_lock
+
+
 def init_schema():
-    """Idempotent: creates missing tables, the audit trigger, and row level security."""
-    db.create_all()
-    if db.engine.dialect.name == "postgresql":
-        with db.engine.begin() as conn:
+    """Idempotent: creates missing tables, the audit trigger, and row level security.
+
+    Runs in one transaction under a transaction-scoped advisory lock, which stays correct behind
+    Supabase's transaction pooler and when several cold starts run it at once."""
+    with db.engine.begin() as conn:
+        pg = conn.dialect.name == "postgresql"
+        if pg:
+            conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_ID})
+        db.metadata.create_all(conn)
+        if pg:
             conn.execute(text(m.AUDIT_TRIGGER_SQL))
             conn.execute(text(m.RLS_SQL))
 
@@ -32,12 +41,17 @@ def init_storage():
 
 
 def setup(seed_demo=False):
-    """Everything a fresh deployment needs. Safe to run on every deploy."""
+    """Everything a fresh deployment needs. Safe to run on every start: never deletes data."""
     init_schema()
     msg = [init_storage()]
-    if seed_demo and not User.query.first():
-        seed()
-        msg.append("demo data loaded")
+    if seed_demo:
+        if db.engine.dialect.name == "postgresql":
+            db.session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_ID})
+        if not User.query.first():
+            seed()  # commits, which releases the lock
+            msg.append("demo data loaded")
+        else:
+            db.session.commit()
     return "; ".join(msg)
 
 

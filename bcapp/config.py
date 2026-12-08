@@ -73,5 +73,7 @@ class Config:
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = bool(os.environ.get("VERCEL"))
     SHOW_DEMO_ACCOUNTS = os.environ.get("SHOW_DEMO_ACCOUNTS", "1") == "1"
+    AUTO_SETUP = os.environ.get("AUTO_SETUP", "1") == "1"
+    SEED_DEMO = os.environ.get("SEED_DEMO") == "1"
     BARANGAY_NAME = "Barangay Gusa"
     PUROK_COUNT = 21
