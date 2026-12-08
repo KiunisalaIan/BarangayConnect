@@ -3,7 +3,7 @@ import os
 from dotenv import load_dotenv
 from flask import Flask
 
-from .config import Config
+from .config import Config, engine_options
 from .extensions import csrf, db, login_manager
 
 load_dotenv()
@@ -19,6 +19,7 @@ def create_app(config_overrides=None):
     app.config.from_object(Config)
     if config_overrides:
         app.config.update(config_overrides)
+    app.config.setdefault("SQLALCHEMY_ENGINE_OPTIONS", engine_options(app.config["RAW_DATABASE_URL"]))
 
     db.init_app(app)
     csrf.init_app(app)

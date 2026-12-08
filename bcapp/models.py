@@ -384,6 +384,11 @@ def _no_audit_delete(mapper, connection, target):
     raise AuditLogImmutable("Audit history is append-only")
 
 
+# Supabase publishes the public schema through its REST API. Turning on row level security with no
+# policies closes that door: only this app's own database login (the table owner) can read the tables.
+RLS_TABLES = ("users", "requests", "attachments", "resources", "matches", "notifications", "audit_logs")
+RLS_SQL = "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n" for t in RLS_TABLES)
+
 AUDIT_TRIGGER_SQL = """
 CREATE OR REPLACE FUNCTION bc_audit_append_only() RETURNS trigger AS $$
 BEGIN

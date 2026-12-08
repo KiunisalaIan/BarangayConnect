@@ -38,17 +38,31 @@ Tests run the whole workflow against a real Postgres database:
 TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/barangayconnect_test pytest
 ```
 
-## Deploy on Vercel
+## Deploy: Supabase + GitHub + Vercel
 
-1. Push this folder to a Git repository and import it in Vercel (it detects Flask from `app.py`).
-2. Add Postgres: any managed Postgres works (Neon via the Vercel Marketplace, Supabase, etc.). Set `DATABASE_URL`;
-   prefer the provider's **pooled** connection string. The app uses no connection pool on Vercel.
-3. Add a **private** Vercel Blob store and connect it to the project. Set `STORAGE_BACKEND=blob`.
-   Vercel functions have no persistent disk, so evidence files must go to Blob. Files are always streamed back
-   through the app, which checks who may see them.
-4. Set `SECRET_KEY` (long random string) and `SHOW_DEMO_ACCOUNTS=0` for a real pilot.
-5. Create the tables once from your machine: `DATABASE_URL=... flask --app app init-db`
-   (or `seed-demo` for a demo instance). Then create the first admin and staff accounts.
+1. **Supabase**: create a project (Singapore region is closest to Cagayan de Oro). In *Connect*, copy the
+   **Transaction pooler** connection string (port 6543); serverless functions need the pooler. In *Project Settings >
+   API Keys*, copy the project URL and a **secret key**.
+2. **Vercel**: import this GitHub repository. Vercel detects Flask from `app.py`. Set the environment variables:
+   - `DATABASE_URL`: the transaction pooler string, with your database password filled in
+   - `SUPABASE_URL` and `SUPABASE_SECRET_KEY`: for the private `evidence` bucket that stores uploads
+   - `SECRET_KEY`: a long random string
+   - `SEED_DEMO=1` for a demo site with sample data, or `SHOW_DEMO_ACCOUNTS=0` for the real pilot
+   Instead of typing the database and Supabase values, you can add Supabase from the Vercel Marketplace; the app also reads
+   the `POSTGRES_URL` and `SUPABASE_URL`/`SUPABASE_SECRET_KEY` variables it sets.
+3. **Deploy.** The build step (`build.py`) creates the tables, the audit-log trigger, row level security and the
+   storage bucket. It is safe on every deploy and never deletes data.
+4. Sign in as the admin and create the real staff accounts. (With demo data, the admin is `ADM-0002`, password `demo1234`;
+   change it right away.)
+
+What the app does for Supabase:
+- Strips query parameters psycopg can't read (such as `supa=base-pooler.x`), forces `sslmode=require`, and turns off
+  prepared statements on the transaction pooler (Supavisor can't keep them between transactions).
+- Opens no connection pool inside Vercel functions; the Supabase pooler does the pooling.
+- Turns on **row level security with no policies** on every table, so Supabase's public REST API can't read them with
+  the publishable key. The app's own database login owns the tables and is not affected.
+- Stores evidence in a **private** Supabase Storage bucket through the server-side secret key; files are streamed back
+  through the app after a permission check. Private Vercel Blob is still available with `STORAGE_BACKEND=blob`.
 
 Static files live in `public/static` so Vercel's CDN serves them; Bootstrap and the fonts are bundled, so no outside CDN is needed.
 Uploads are capped at 4 MB per request because Vercel limits request bodies to 4.5 MB.
@@ -63,9 +77,10 @@ Uploads are capped at 4 MB per request because Vercel limits request bodies to 4
 | `bcapp/views/requests.py` | Filing and every workflow action, with role and order checks |
 | `bcapp/views/resources.py` | Provider listings, barangay stock, provider accept/decline/handover |
 | `bcapp/views/admin.py`, `reports.py` | Accounts, verification, reports, CSV export, audit log |
-| `bcapp/storage.py` | Local (dev) or private Vercel Blob storage |
+| `bcapp/storage.py` | Local (dev), private Supabase Storage, or private Vercel Blob |
+| `build.py` | Deploy-time database and bucket setup (run by Vercel) |
 | `bcapp/templates/` | Jinja pages translated from the prototype |
-| `tests/test_flow.py` | Workflow, permission, audit and upload tests |
+| `tests/` | Workflow, permission, audit, upload and Supabase connection/storage tests |
 
 ## Assumptions to confirm with the barangay
 

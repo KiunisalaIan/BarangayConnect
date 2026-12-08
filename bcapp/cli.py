@@ -14,10 +14,31 @@ DEMO_PASSWORD = "demo1234"
 
 
 def init_schema():
+    """Idempotent: creates missing tables, the audit trigger, and row level security."""
     db.create_all()
     if db.engine.dialect.name == "postgresql":
         with db.engine.begin() as conn:
             conn.execute(text(m.AUDIT_TRIGGER_SQL))
+            conn.execute(text(m.RLS_SQL))
+
+
+def init_storage():
+    from flask import current_app
+    if current_app.config["STORAGE_BACKEND"] == "supabase":
+        from .storage import get_storage
+        created = get_storage().ensure_bucket()
+        return f"Supabase bucket '{current_app.config['SUPABASE_BUCKET']}' " + ("created" if created else "already exists")
+    return f"Storage backend: {current_app.config['STORAGE_BACKEND']}"
+
+
+def setup(seed_demo=False):
+    """Everything a fresh deployment needs. Safe to run on every deploy."""
+    init_schema()
+    msg = [init_storage()]
+    if seed_demo and not User.query.first():
+        seed()
+        msg.append("demo data loaded")
+    return "; ".join(msg)
 
 
 def _user(role, name, **kw):
@@ -119,9 +140,8 @@ def seed():
 def register(app):
     @app.cli.command("init-db")
     def init_db_cmd():
-        """Create tables and the append-only audit trigger."""
-        init_schema()
-        click.echo("Database ready.")
+        """Create tables, the audit trigger, row level security, and the storage bucket."""
+        click.echo("Database ready. " + setup())
 
     @app.cli.command("seed-demo")
     @click.option("--reset", is_flag=True, help="Drop all tables first (destroys data).")

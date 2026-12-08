@@ -1,6 +1,12 @@
 import os
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy.pool import NullPool
+
+# Query parameters that libpq/psycopg accept. Anything else (for example Supabase's
+# `supa=base-pooler.x` or Prisma's `pgbouncer=true`) makes the connection fail.
+_LIBPQ_PARAMS = {"sslmode", "sslrootcert", "sslcert", "sslkey", "connect_timeout", "application_name",
+                 "options", "target_session_attrs", "channel_binding", "gssencmode"}
 
 
 def normalize_db_url(url: str) -> str:
@@ -9,19 +15,58 @@ def normalize_db_url(url: str) -> str:
         url = "postgresql://" + url[len("postgres://"):]
     if url.startswith("postgresql://"):
         url = "postgresql+psycopg://" + url[len("postgresql://"):]
-    return url
+    parts = urlsplit(url)
+    query = [(k, v) for k, v in parse_qsl(parts.query) if k in _LIBPQ_PARAMS]
+    host = parts.hostname or ""
+    if host.endswith((".supabase.co", ".supabase.com")) and not any(k == "sslmode" for k, _ in query):
+        query.append(("sslmode", "require"))
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
+def is_transaction_pooler(url: str) -> bool:
+    """Supabase's transaction pooler (Supavisor, port 6543) cannot keep prepared statements."""
+    parts = urlsplit(url)
+    return parts.port == 6543 or "pgbouncer=true" in url
+
+
+def engine_options(url: str) -> dict:
+    opts = {}
+    if os.environ.get("VERCEL"):
+        # Serverless functions should not hold a pool open between invocations.
+        opts["poolclass"] = NullPool
+    else:
+        opts["pool_pre_ping"] = True
+    if is_transaction_pooler(url):
+        opts["connect_args"] = {"prepare_threshold": None}
+    return opts
+
+
+def database_url() -> str:
+    # DATABASE_URL wins; POSTGRES_URL is what the Supabase integration on Vercel sets (pooled).
+    return (os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+            or "postgresql://bc:bc@localhost:5432/barangayconnect")
+
+
+def supabase_key() -> str:
+    return os.environ.get("SUPABASE_SECRET_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or ""
+
+
+def default_storage() -> str:
+    if os.environ.get("STORAGE_BACKEND"):
+        return os.environ["STORAGE_BACKEND"]
+    if os.environ.get("SUPABASE_URL") and supabase_key():
+        return "supabase"
+    return "local"
 
 
 class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-not-secret")
-    SQLALCHEMY_DATABASE_URI = normalize_db_url(
-        os.environ.get("DATABASE_URL", "postgresql://bc:bc@localhost:5432/barangayconnect")
-    )
-    # Serverless functions should not hold a pool open between invocations.
-    SQLALCHEMY_ENGINE_OPTIONS = (
-        {"poolclass": NullPool} if os.environ.get("VERCEL") else {"pool_pre_ping": True}
-    )
-    STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "local")
+    RAW_DATABASE_URL = database_url()
+    SQLALCHEMY_DATABASE_URI = normalize_db_url(RAW_DATABASE_URL)
+    STORAGE_BACKEND = default_storage()
+    SUPABASE_URL = (os.environ.get("SUPABASE_URL") or "").rstrip("/")
+    SUPABASE_KEY = supabase_key()
+    SUPABASE_BUCKET = os.environ.get("SUPABASE_BUCKET", "evidence")
     MAX_CONTENT_LENGTH = 4 * 1024 * 1024  # Vercel request bodies are capped at 4.5 MB
     ALLOWED_UPLOADS = {"pdf", "jpg", "jpeg", "png"}
     SESSION_COOKIE_HTTPONLY = True
