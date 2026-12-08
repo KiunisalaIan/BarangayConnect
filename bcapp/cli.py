@@ -27,6 +27,7 @@ def init_schema():
             conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_ID})
         db.metadata.create_all(conn)
         if pg:
+            conn.execute(text(m.SCHEMA_UPGRADES_SQL))
             conn.execute(text(m.AUDIT_TRIGGER_SQL))
             conn.execute(text(m.RLS_SQL))
 
@@ -56,7 +57,7 @@ def setup(seed_demo=False):
 
 
 def _user(role, name, **kw):
-    u = User(account_id=temp_id(), role=role, full_name=name, status="verified", verified_at=utcnow(), **kw)
+    u = User(account_id=temp_id(), role=role, full_name=name, status="verified", verified_at=utcnow(), is_demo=True, **kw)
     u.set_password(DEMO_PASSWORD)
     db.session.add(u)
     db.session.flush()
@@ -151,11 +152,35 @@ def seed():
     db.session.commit()
 
 
+def create_admin(name, email, password, actor_note="command line"):
+    if len(password) < 10:
+        raise click.UsageError("Use at least 10 characters for an admin password.")
+    u = User(account_id=temp_id(), role=m.ADMIN, full_name=name.strip(), email=email.strip().lower(),
+             status="verified", verified_at=utcnow())
+    u.set_password(password)
+    db.session.add(u)
+    db.session.flush()
+    assign_account_id(u)
+    audit("Created first admin", u, f"Bootstrap via {actor_note}", actor=u)
+    db.session.commit()
+    return u
+
+
 def register(app):
     @app.cli.command("init-db")
     def init_db_cmd():
         """Create tables, the audit trigger, row level security, and the storage bucket."""
         click.echo("Database ready. " + setup())
+
+    @app.cli.command("create-admin")
+    @click.option("--name", prompt=True)
+    @click.option("--email", prompt=True)
+    @click.password_option()
+    def create_admin_cmd(name, email, password):
+        """Create a real administrator account from the command line."""
+        init_schema()
+        u = create_admin(name, email, password)
+        click.echo(f"Created {u.account_id} for {u.full_name}.")
 
     @app.cli.command("seed-demo")
     @click.option("--reset", is_flag=True, help="Drop all tables first (destroys data).")

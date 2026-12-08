@@ -544,3 +544,7 @@ form.inline { display: inline; }
 @media (max-width: 600px) {
   .check-grid { grid-template-columns: 1fr; }
 }
+.side-account-link { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; padding: 8px 12px; border-radius: 9px; color: #c6ddd8; font-size: 12px; font-weight: 600; }
+.side-account-link:hover { color: white; background: rgba(255,255,255,.06); }
+.human-banner form { margin: 0; }
+@media (max-width: 850px) { .side-account-link { display: none; } }

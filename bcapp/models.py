@@ -119,6 +119,10 @@ class User(UserMixin, db.Model):
     verified_at = db.Column(db.DateTime(timezone=True))
     created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    # Set when an admin issues a temporary password; the user must pick their own at next sign-in.
+    must_change_password = db.Column(db.Boolean, default=False, nullable=False)
+    is_demo = db.Column(db.Boolean, default=False, nullable=False)
+    last_login_at = db.Column(db.DateTime(timezone=True))
 
     def set_password(self, raw):
         self.password_hash = generate_password_hash(raw)
@@ -388,6 +392,15 @@ def _no_audit_delete(mapper, connection, target):
 # policies closes that door: only this app's own database login (the table owner) can read the tables.
 RLS_TABLES = ("users", "requests", "attachments", "resources", "matches", "notifications", "audit_logs")
 RLS_SQL = "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n" for t in RLS_TABLES)
+
+# Columns added after the first release. create_all() only creates missing tables, so existing
+# databases get new columns here. Every statement must be safe to run again.
+SCHEMA_UPGRADES_SQL = """
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
+UPDATE users SET is_demo = true WHERE email LIKE '%@example.com' AND is_demo = false;
+"""
 
 AUDIT_TRIGGER_SQL = """
 CREATE OR REPLACE FUNCTION bc_audit_append_only() RETURNS trigger AS $$

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import icon, logo, flashes, csrf %}
+{% block title %}Set up the first administrator{% endblock %}
+{% block body %}
+<main class="center-page">
+  <form class="success-card text-start" method="post" style="max-width: 560px">{{ csrf() }}
+    {{ logo() }}
+    <span class="eyebrow mt-4">One-time setup</span>
+    <h2>Create the first administrator</h2>
+    <p class="muted mt-2">This page works only until a real administrator exists. Use the setup code you put in the hosting settings as <code>SETUP_TOKEN</code>.</p>
+    {{ flashes() }}
+    <label class="mt-3">Setup code <span class="required-mark">*</span><input type="password" name="token" required autocomplete="off"></label>
+    <label class="mt-3">Full name <span class="required-mark">*</span><input name="full_name" value="{{ form.get('full_name', '') }}" required></label>
+    <label class="mt-3">Email <span class="required-mark">*</span><input type="email" name="email" value="{{ form.get('email', '') }}" required></label>
+    <label class="mt-3">Password <span class="required-mark">*</span><input type="password" name="password" minlength="10" autocomplete="new-password" required>
+      <small class="field-hint">At least 10 characters.</small></label>
+    <label class="mt-3">Repeat password <span class="required-mark">*</span><input type="password" name="password2" autocomplete="new-password" required></label>
+    <button class="primary wide mt-4" type="submit">{{ icon('shield') }} Create administrator</button>
+  </form>
+</main>
+{% endblock %}

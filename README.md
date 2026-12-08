@@ -53,8 +53,25 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/barangayconnect_test pyt
 3. **Deploy.** On its first request after each start, the app creates any missing tables, the audit-log trigger,
    row level security and the storage bucket (and demo data if `SEED_DEMO=1` and the database is empty). It never
    deletes data. Set `AUTO_SETUP=0` to turn this off.
-4. Sign in as the admin and create the real staff accounts. (With demo data, the admin is `ADM-0002`, password `demo1234`;
-   change it right away.)
+4. Set up real accounts for barangay personnel (next section).
+
+## Accounts for barangay personnel
+
+1. **First administrator.** In Vercel, add `SETUP_TOKEN` (any long random text, kept private) and redeploy. Open
+   `/setup` on the site, enter the code, and create the administrator with their own password. The page closes itself
+   once a real administrator exists; then delete `SETUP_TOKEN` from Vercel. (From a terminal with the database URL,
+   `flask --app app create-admin` does the same.)
+2. **Staff accounts.** As the administrator, go to *Users & access > New account* and choose the role: kagawad,
+   secretary, captain, treasurer or another administrator. The app shows a **one-time temporary password** once; give it
+   to the person with their `BRG-` account ID. At first sign-in they must choose their own password (at least 10
+   characters for staff) before they can do anything else.
+3. **Forgotten passwords.** Edit the account and tick *Issue a new temporary password*.
+4. **Retire the demo.** Once real staff can sign in, press *Retire demo accounts* on the users page (only a real
+   administrator can). Every demo account is disabled and simulated donor listings are hidden; requests and audit
+   history stay on record. Then set `SHOW_DEMO_ACCOUNTS=0` and remove `SEED_DEMO` in Vercel.
+
+Every sign-in, account change and password reset is written to the audit log. Administrators never see the passwords
+people choose.
 
 What the app does for Supabase:
 - Strips query parameters psycopg can't read (such as `supa=base-pooler.x`), forces `sslmode=require`, and turns off

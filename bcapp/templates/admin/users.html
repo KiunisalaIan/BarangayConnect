@@ -5,12 +5,20 @@
 {% call page_header("Users and access", "Create staff accounts, assign roles, and disable access. Administrators cannot act on assistance requests.", "System administration") %}
   <a class="primary" href="{{ url_for('admin.user_form') }}">{{ icon('plus') }} New account</a>
 {% endcall %}
+{% if demo_active %}
+<section class="human-banner">{{ icon('shield') }}<div><b>{{ demo_active }} demo account{{ 's' if demo_active != 1 }} can still sign in</b>
+  <p>Their passwords are public (demo1234). Once your real staff accounts are set up, retire them. Requests and history stay on record.</p></div>
+  {% if not current_user.is_demo %}<form method="post" action="{{ url_for('admin.retire_demo') }}" class="ms-auto"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="danger" type="submit">Retire demo accounts</button></form>
+  {% else %}<small class="ms-auto">Sign in as a real admin to retire them.</small>{% endif %}
+</section>
+{% endif %}
 <form class="filter-bar" method="get"><label>Role<select name="role"><option value="">All roles</option>{% for key, label in M.ROLE_LABELS.items() %}<option value="{{ key }}" {{ 'selected' if role == key }}>{{ label }}</option>{% endfor %}</select></label><button class="primary" type="submit">Filter</button></form>
 <section class="panel"><div class="table-wrap"><table>
-  <thead><tr><th>Name</th><th>Account ID</th><th>Role</th><th>Email</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>Name</th><th>Account ID</th><th>Role</th><th>Email</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
   <tbody>{% for u in rows %}
-    <tr><td><div class="person-cell"><span>{{ u.initials }}</span><div><b>{{ u.full_name }}</b>{% if u.is_simulated %}<small><span class="sim-tag">Simulated</span></small>{% endif %}</div></div></td>
+    <tr><td><div class="person-cell"><span>{{ u.initials }}</span><div><b>{{ u.full_name }}</b>{% if u.is_demo %}<small><span class="sim-tag">Demo</span></small>{% elif u.is_simulated %}<small><span class="sim-tag">Simulated</span></small>{% endif %}</div></div></td>
       <td>{{ u.account_id }}</td><td>{{ u.role_label }}</td><td>{{ u.email or '–' }}</td>
+      <td>{{ u.last_login_at|dt if u.last_login_at else '–' }}{% if u.must_change_password %}<br>{{ badge('Temporary password', 'amber') }}{% endif %}</td>
       <td>{{ badge(u.status|capitalize, {'verified': 'green', 'pending': 'amber', 'rejected': 'red'}.get(u.status, 'neutral')) }}</td>
       <td><a class="table-action" href="{{ url_for('admin.user_form', uid=u.id) }}">Edit {{ icon('arrow', 15) }}</a></td></tr>
   {% endfor %}</tbody>

@@ -18,6 +18,7 @@
       <b>Need help?</b>
       <p>Visit or call the {{ barangay_name }} hall. Staff can file a request for you.</p>
     </div>
+    <a class="side-account-link" href="{{ url_for('auth.change_password') }}">{{ icon('shield', 15) }} Change password</a>
     <form method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="side-profile" type="submit" title="Sign out">

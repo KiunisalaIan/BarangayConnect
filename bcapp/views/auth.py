@@ -1,9 +1,12 @@
-from flask import Blueprint, current_app, flash, redirect, render_template, request, url_for
+import hmac
+import os
+
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import func
 
 from ..extensions import db
-from ..models import PROVIDER, RESIDENT, Attachment, User
+from ..models import ADMIN, PROVIDER, RESIDENT, Attachment, User, utcnow
 from ..services import assign_account_id, audit, notify_role, temp_id
 from ..storage import StorageError, store_upload
 
@@ -16,7 +19,7 @@ def demo_accounts():
     """One sign-in shortcut per role, from seeded demo accounts. Turn off with SHOW_DEMO_ACCOUNTS=0."""
     out = []
     for role in DEMO_ROLES:
-        u = User.query.filter_by(role=role, status="verified").filter(User.email.like("%@example.com")).order_by(User.id).first()
+        u = User.query.filter_by(role=role, status="verified", is_demo=True).order_by(User.id).first()
         if u:
             out.append((role.capitalize(), u.account_id))
     return out
@@ -37,9 +40,13 @@ def login():
                 flash("This account has been disabled. Please contact the barangay office.", "danger")
             else:
                 login_user(user, remember=bool(request.form.get("remember")))
+                user.last_login_at = utcnow()
                 audit("Signed in", user, actor=user)
                 db.session.commit()
-                return redirect(request.args.get("next") or url_for("main.dashboard"))
+                if user.must_change_password:
+                    return redirect(url_for("auth.change_password"))
+                nxt = request.args.get("next") or ""
+                return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("main.dashboard"))
         else:
             flash("That ID or password is not right.", "danger")
     show_demo = current_app.config.get("SHOW_DEMO_ACCOUNTS", True)
@@ -110,3 +117,93 @@ def register():
         for e in errors:
             flash(e, "danger")
     return render_template("auth/register.html", kind=kind, form=form)
+
+
+# ------------------------------------------------------------------ passwords
+
+COMMON = {"password", "password123", "12345678", "123456789", "1234567890", "qwerty123", "barangay",
+          "barangay123", "gusa1234", "demo1234", "iloveyou", "admin123", "letmein123"}
+
+
+def password_problem(user, pw, pw2):
+    minimum = 8 if user is not None and user.role in (RESIDENT, PROVIDER) else 10
+    if len(pw) < minimum:
+        return f"Use at least {minimum} characters."
+    if pw != pw2:
+        return "The two passwords do not match."
+    if pw.lower() in COMMON or (user is not None and pw.upper() == (user.account_id or "").upper()):
+        return "That password is too easy to guess. Pick another."
+    return None
+
+
+@bp.route("/account/password", methods=["GET", "POST"])
+@login_required
+def change_password():
+    forced = current_user.must_change_password
+    if request.method == "POST":
+        f = request.form
+        pw, pw2 = f.get("password") or "", f.get("password2") or ""
+        if not current_user.check_password(f.get("current") or ""):
+            flash("Your current password is not right.", "danger")
+        elif current_user.check_password(pw):
+            flash("Choose a password different from the current one.", "danger")
+        elif (problem := password_problem(current_user, pw, pw2)):
+            flash(problem, "danger")
+        else:
+            current_user.set_password(pw)
+            current_user.must_change_password = False
+            audit("Changed own password", current_user)
+            db.session.commit()
+            flash("Password changed.", "success")
+            return redirect(url_for("main.dashboard"))
+    return render_template("auth/change_password.html", forced=forced)
+
+
+@bp.before_app_request
+def require_password_change():
+    """Accounts with a temporary password can do nothing else until they choose their own."""
+    if (current_user.is_authenticated and current_user.must_change_password
+            and request.endpoint not in ("auth.change_password", "auth.logout", "static", "main.favicon")):
+        return redirect(url_for("auth.change_password"))
+    return None
+
+
+# ------------------------------------------------------------------ first admin
+
+def real_admin_exists():
+    return User.query.filter_by(role=ADMIN, status="verified", is_demo=False).first() is not None
+
+
+def setup_token():
+    return os.environ.get("SETUP_TOKEN") or current_app.config.get("SETUP_TOKEN") or ""
+
+
+@bp.route("/setup", methods=["GET", "POST"])
+def setup_admin():
+    """One-time creation of the first real administrator.
+
+    Works only while SETUP_TOKEN is set in the hosting settings AND no real admin exists yet.
+    The token never appears in the code or the page; the person typing it proves they control the deployment."""
+    token = setup_token()
+    if not token or real_admin_exists():
+        abort(404)
+    f = request.form
+    if request.method == "POST":
+        name = (f.get("full_name") or "").strip()
+        email = (f.get("email") or "").strip().lower()
+        pw, pw2 = f.get("password") or "", f.get("password2") or ""
+        if not hmac.compare_digest((f.get("token") or "").encode(), token.encode()):
+            flash("The setup code is not right.", "danger")
+        elif not name or not email:
+            flash("Enter the administrator's name and email.", "danger")
+        elif User.query.filter(func.lower(User.email) == email).first():
+            flash("An account with this email already exists.", "danger")
+        elif (problem := password_problem(None, pw, pw2)):
+            flash(problem, "danger")
+        else:
+            from ..cli import create_admin
+            u = create_admin(name, email, pw, actor_note="/setup page")
+            login_user(u)
+            flash(f"Administrator {u.account_id} created. Remove SETUP_TOKEN from the hosting settings now.", "success")
+            return redirect(url_for("admin.users"))
+    return render_template("auth/setup.html", form=f)
