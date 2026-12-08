@@ -20,6 +20,7 @@ from ..services import (
     apply_score, assign_account_id, assign_request_ref, audit, barangay_stock_for, compute_score,
     SYSTEM, find_duplicate, notify, notify_role, rank_providers, request_link, temp_id,
 )
+from ..dss import explain, recommend_path
 from ..storage import StorageError, store_upload
 
 bp = Blueprint("requests", __name__, url_prefix="/requests")
@@ -221,6 +222,9 @@ def detail(ref):
         }
         if req.status == m.ST_MATCHING:
             ctx["candidates"] = rank_providers(req)
+            ctx["offers"] = [x for x in req.matches if x.status == "offered"]
+        if req.status in (m.ST_DECISION, m.ST_STOCK_CHECK, m.ST_MATCHING):
+            ctx["advice"] = recommend_path(req)
         if req.status in (m.ST_STOCK_CHECK, m.ST_SCHEDULED):
             ctx["stock"] = barangay_stock_for(req)
         ctx["kagawads"] = User.query.filter_by(role=m.KAGAWAD, status="verified").all()
@@ -382,16 +386,32 @@ def act(ref, action):
         elif action == "propose":
             need(role == m.SECRETARY and req.status == m.ST_MATCHING)
             res = db.session.get(Resource, f.get("resource_id", type=int) or 0)
-            need(res and res.provider_id and res.provider.status == "verified", "Choose a verified provider's listing.")
-            score = next((c["score"] for c in rank_providers(req, limit=50) if c["resource"].id == res.id), None)
-            match = Match(request_id=req.id, provider_id=res.provider_id, resource_id=res.id, match_score=score,
-                          quantity=min(req.quantity, res.quantity_available), proposed_by_id=u.id)
-            db.session.add(match)
-            db.session.flush()
-            req.status = m.ST_MATCH_PROPOSED
-            audit("Proposed provider match", req, f"{res.provider.full_name} · {res.name} · match {score}%")
-            notify(res.provider, "New proposed match", f"A verified {req.category_label.lower()} request may fit your "
-                   f"{res.name}. You can accept or decline.", url_for("resources.match_detail", mid=match.id), "match")
+            need(res and res.provider_id and res.provider.status == "verified" and res.category == req.category,
+                 "Choose a verified donor's listing in the same category.")
+            propose_match(req, res, u)
+
+        elif action in ("confirm_offer", "skip_offer"):
+            need(role == m.SECRETARY and req.status == m.ST_MATCHING)
+            offer = db.session.get(Match, f.get("match_id", type=int) or 0)
+            need(offer and offer.request_id == req.id and offer.status == "offered", "That offer is no longer open.")
+            offer.responded_at = utcnow()
+            if action == "confirm_offer":
+                offer.status, offer.proposed_by_id = "accepted", u.id
+                req.status = m.ST_MATCH_ACCEPTED
+                close_other_offers(req, keep=offer)
+                audit("Confirmed donor offer", req, f"{offer.provider.full_name} · {offer.quantity} {req.unit} of {offer.resource.name}")
+                notify(offer.provider, "Your offer was confirmed",
+                       f"The barangay confirmed your offer for {req.ref}. You can now see who receives it.",
+                       url_for("resources.match_detail", mid=offer.id), "check")
+                notify(req.resident, "A donor will provide your items",
+                       f"{offer.provider.full_name} will provide {req.item_name} for {req.ref}. The barangay will coordinate the handover.",
+                       link, "match")
+            else:
+                offer.status = "not_used"
+                offer.response_note = (f.get("note") or "").strip() or offer.response_note
+                audit("Did not use donor offer", req, offer.provider.full_name)
+                notify(offer.provider, "Offer not needed", f"Thank you. The barangay did not need your offer for {req.ref}.",
+                       url_for("resources.match_detail", mid=offer.id), "match")
 
         elif action == "withdraw":
             need(role == m.SECRETARY and req.status == m.ST_MATCH_PROPOSED)
@@ -462,3 +482,26 @@ def record_handover(req, qty, notes, proof=None):
     notify(req.resident, "Assistance handed over",
            f"{req.ref}: {qty} of {req.quantity} {req.unit} recorded as handed over. Please confirm you received them.",
            request_link(req), "check")
+
+
+def propose_match(req, res, actor):
+    """Ask a donor to give for an approved request. Quantity is what is still free on the listing."""
+    e = explain(req, res)
+    need(e["free"] > 0, f"{res.provider.full_name} has no free {res.unit} of {res.name} left.")
+    match = Match(request_id=req.id, provider_id=res.provider_id, resource_id=res.id, match_score=e["score"],
+                  quantity=e["give"], proposed_by_id=actor.id, origin="barangay")
+    db.session.add(match)
+    db.session.flush()
+    req.status = m.ST_MATCH_PROPOSED
+    audit("Proposed provider match", req, f"{res.provider.full_name} · {res.name} · {e['give']} {req.unit} · match {e['score']}%")
+    notify(res.provider, "New proposed match", f"A verified {req.category_label.lower()} request may fit your "
+           f"{res.name}. You can accept or decline.", url_for("resources.match_detail", mid=match.id), "match")
+    return match
+
+
+def close_other_offers(req, keep):
+    for x in req.matches:
+        if x.id != keep.id and x.status == "offered":
+            x.status, x.responded_at = "not_used", utcnow()
+            notify(x.provider, "Offer not needed",
+                   f"Another donor is covering {req.ref}. Thank you for offering.", None, "match")

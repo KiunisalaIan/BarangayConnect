@@ -333,7 +333,10 @@ class Match(db.Model):
     resource_id = db.Column(db.Integer, db.ForeignKey("resources.id"), nullable=False)
     match_score = db.Column(db.Integer)
     quantity = db.Column(db.Integer, nullable=False)
-    status = db.Column(db.String(20), default="proposed", nullable=False)  # proposed|accepted|declined|withdrawn|handed_over
+    # offered (donor volunteered, personnel to confirm) | proposed (personnel asked, donor to answer) |
+    # accepted | declined | withdrawn | not_used (offer the barangay did not take) | handed_over
+    status = db.Column(db.String(20), default="proposed", nullable=False)
+    origin = db.Column(db.String(20), default="barangay", nullable=False)  # barangay | donor
     proposed_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     response_note = db.Column(db.Text)
     responded_at = db.Column(db.DateTime(timezone=True))
@@ -399,6 +402,7 @@ SCHEMA_UPGRADES_SQL = """
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS origin varchar(20) NOT NULL DEFAULT 'barangay';
 UPDATE users SET is_demo = true WHERE email LIKE '%@example.com' AND is_demo = false;
 """
 

@@ -8,7 +8,8 @@ from ..extensions import db
 from ..models import Match, Resource, utcnow
 from ..services import audit, notify, notify_role, request_link
 from ..storage import StorageError
-from .requests import record_handover
+from ..dss import explain, open_needs_for
+from .requests import close_other_offers, record_handover
 
 bp = Blueprint("resources", __name__, url_prefix="/resources")
 
@@ -103,6 +104,7 @@ def respond(mid):
     if answer == "accept":
         match.status = "accepted"
         req.status = m.ST_MATCH_ACCEPTED
+        close_other_offers(req, keep=match)
         audit("Provider accepted match", match, f"{match.quantity} {req.unit} reserved. {note}".strip())
         notify(req.resident, "A donor accepted your request",
                f"{current_user.full_name} will provide {req.item_name} for {req.ref}. The barangay will coordinate the handover.",
@@ -138,3 +140,43 @@ def provider_handover(mid):
     db.session.commit()
     flash("Handover recorded.", "success")
     return redirect(url_for("resources.match_detail", mid=mid))
+
+
+# ------------------------------------------------------------ donor offers
+
+@bp.route("/needs")
+@roles_required(m.PROVIDER)
+def needs():
+    """Approved needs a donor could help with. Residents stay anonymous until the barangay confirms."""
+    if current_user.status != "verified":
+        flash("Your organization must be verified before offering help.", "warning")
+        return redirect(url_for("main.dashboard"))
+    return render_template("provider/needs.html", rows=open_needs_for(current_user))
+
+
+@bp.route("/needs/<int:req_id>/offer", methods=["POST"])
+@roles_required(m.PROVIDER)
+def offer(req_id):
+    req = db.session.get(m.AssistanceRequest, req_id)
+    res = Resource.query.filter_by(id=request.form.get("resource_id", type=int) or 0, provider_id=current_user.id).first()
+    if (not req or req.status != m.ST_MATCHING or not res or res.category != req.category
+            or current_user.status != "verified"
+            or any(x.provider_id == current_user.id and x.status in ("offered", "declined", "not_used") for x in req.matches)):
+        flash("This need can't take an offer right now.", "warning")
+        return redirect(url_for("resources.needs"))
+    e = explain(req, res)
+    qty = request.form.get("quantity", type=int) or e["give"]
+    if qty < 1 or qty > e["free"] or qty > req.quantity:
+        flash(f"Offer between 1 and {min(e['free'], req.quantity)} {req.unit}.", "warning")
+        return redirect(url_for("resources.needs"))
+    match = Match(request_id=req.id, provider_id=current_user.id, resource_id=res.id, match_score=e["score"],
+                  quantity=qty, status="offered", origin="donor",
+                  response_note=(request.form.get("note") or "").strip() or None)
+    db.session.add(match)
+    db.session.flush()
+    audit("Donor offered help", match, f"{current_user.full_name} · {qty} {req.unit} of {res.name} · match {e['score']}%")
+    notify_role(m.SECRETARY, "A donor offered help", f"{current_user.full_name} offered {qty} {req.unit} for {req.ref}.",
+                request_link(req), "match")
+    db.session.commit()
+    flash("Thank you. The barangay will confirm your offer.", "success")
+    return redirect(url_for("resources.needs"))

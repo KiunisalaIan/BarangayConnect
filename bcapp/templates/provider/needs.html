@@ -1,0 +1,34 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, page_header, csrf, match_parts, priority_band %}
+{% block title %}Open needs{% endblock %}
+{% block content %}
+{{ page_header("Open needs you could help with", "Requests the barangay captain has approved for a donor, matched to your listings. Residents stay anonymous until the barangay confirms your offer.", current_user.full_name) }}
+<section class="panel">
+  {% for row in rows %}{% set r = row.req %}
+    <div class="board-row">
+      <div class="board-req">
+        <div class="d-flex gap-2 align-items-center flex-wrap">{{ priority_band(r.score_total) }}<span class="muted small">{{ r.urgency_label }}</span></div>
+        <b>{{ r.item_name }} ×{{ r.quantity }} {{ r.unit }}</b>
+        <small class="muted">{{ r.category_label }} · Purok {{ r.purok }}, Gusa · approved {{ r.decided_at|d }}</small>
+      </div>
+      <div class="board-pick">
+        {% if row.mine %}
+          <div class="waiting-note">{{ icon('history') }}<span>{% if row.mine.status == 'offered' %}You offered {{ row.mine.quantity }} {{ r.unit }}. Waiting for the barangay to confirm.{% else %}You answered this request already.{% endif %}</span></div>
+        {% else %}{% set e = row.best %}
+          <form method="post" action="{{ url_for('resources.offer', req_id=r.id) }}">{{ csrf() }}
+            <input type="hidden" name="resource_id" value="{{ e.resource.id }}">
+            <div class="pick-head"><span><b>Your {{ e.resource.name }}</b><br><small>{{ e.free }} {{ e.resource.unit }} free</small></span><strong class="pick-score">{{ e.score }}%</strong></div>
+            <details><summary class="link-button">Why it fits</summary>{{ match_parts(e) }}</details>
+            <div class="d-flex gap-2 align-items-end mt-2">
+              <label class="flex-grow-0">Quantity<input type="number" name="quantity" min="1" max="{{ [e.free, r.quantity]|min }}" value="{{ e.give }}" style="width: 110px"></label>
+              <button class="primary" type="submit">{{ icon('heart') }} Offer to help</button>
+            </div>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <div class="empty"><h3>No open needs match your listings right now</h3><p>Keep your <a href="{{ url_for('resources.index') }}">listings</a> up to date; new approved needs appear here.</p></div>
+  {% endfor %}
+</section>
+{% endblock %}

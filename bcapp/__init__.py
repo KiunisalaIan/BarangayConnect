@@ -42,8 +42,8 @@ def create_app(config_overrides=None):
     def load_user(user_id):
         return db.session.get(models.User, int(user_id))
 
-    from .views import admin, auth, main, reports, requests, resources
-    for bp in (auth.bp, main.bp, requests.bp, resources.bp, reports.bp, admin.bp):
+    from .views import admin, auth, main, matching, reports, requests, resources
+    for bp in (auth.bp, main.bp, requests.bp, resources.bp, matching.bp, reports.bp, admin.bp):
         app.register_blueprint(bp)
 
     from . import cli, template_helpers

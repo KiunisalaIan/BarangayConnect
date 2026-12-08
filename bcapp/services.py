@@ -1,8 +1,6 @@
 """Business rules: IDs, audit, notifications, advisory scoring, matching, duplicate alerts."""
-import re
 import uuid
 from datetime import timedelta
-from difflib import SequenceMatcher
 
 from flask import url_for
 from flask_login import current_user
@@ -114,52 +112,8 @@ def apply_score(req: AssistanceRequest):
 
 
 # ---------------------------------------------------------------------- matching
-
-_word = re.compile(r"[a-z0-9]+")
-_stop = {"for", "and", "the", "of", "a", "an", "kit", "kits", "set", "sets", "pcs", "pack", "packs"}
-
-
-def _tokens(text):
-    return {w for w in _word.findall((text or "").lower()) if w not in _stop and len(w) > 1}
-
-
-def name_similarity(a, b):
-    ta, tb = _tokens(a), _tokens(b)
-    overlap = len(ta & tb) / len(ta | tb) if ta and tb else 0
-    return max(overlap, SequenceMatcher(None, (a or "").lower(), (b or "").lower()).ratio())
-
-
-def covers_purok(coverage, purok):
-    c = (coverage or "").lower()
-    if not c or "all" in c or "gusa" in c or "barangay-wide" in c:
-        return True
-    return bool(re.search(rf"\b(purok\s*)?{purok}\b", c))
-
-
-def rank_providers(req: AssistanceRequest, limit=5):
-    """Rank verified providers' listings for a request. Score 0-100, advisory only.
-
-    GUESS at weights: item fit 40, quantity 40, coverage 20. Same category is required.
-    """
-    declined = {m.provider_id for m in req.matches if m.status == "declined"}
-    rows = (
-        Resource.query.join(User, Resource.provider_id == User.id)
-        .filter(Resource.category == req.category, Resource.is_active.is_(True),
-                Resource.quantity_available > 0, User.status == "verified", User.role == "provider")
-        .all()
-    )
-    ranked = []
-    for r in rows:
-        if r.provider_id in declined:
-            continue
-        fit = name_similarity(req.item_name, r.name)
-        qty = min(1.0, r.quantity_available / max(req.quantity, 1))
-        cov = covers_purok(r.coverage, req.purok)
-        score = round(40 * fit + 40 * qty + (20 if cov else 0))
-        ranked.append({"resource": r, "provider": r.provider, "score": score,
-                       "fit": round(fit * 100), "qty_ok": r.quantity_available >= req.quantity, "covers": cov})
-    ranked.sort(key=lambda x: x["score"], reverse=True)
-    return ranked[:limit]
+# Matching lives in dss.py; these names stay for the views that already use them.
+from .dss import name_similarity, rank_donors as rank_providers  # noqa: E402,F401
 
 
 def barangay_stock_for(req):

@@ -8,7 +8,7 @@
   <tbody>{% for x in rows %}
     <tr><td><b>{{ x.request.item_name }}</b><br><small class="muted">{{ x.request.ref }} · Purok {{ x.request.purok }}</small></td><td>{{ x.resource.name }}</td>
       <td>{{ x.quantity }} {{ x.request.unit }}</td><td>{{ x.match_score or '–' }}%</td>
-      <td>{{ badge(x.status|replace('_', ' ')|capitalize, {'proposed': 'amber', 'accepted': 'blue', 'handed_over': 'green', 'declined': 'red'}.get(x.status, 'neutral')) }}</td>
+      <td>{{ badge({'not_used': 'Not needed', 'offered': 'Offer sent'}.get(x.status, x.status|replace('_', ' ')|capitalize), {'proposed': 'amber', 'offered': 'violet', 'accepted': 'blue', 'handed_over': 'green', 'declined': 'red'}.get(x.status, 'neutral')) }}</td>
       <td><a class="table-action" href="{{ url_for('resources.match_detail', mid=x.id) }}">Open {{ icon('arrow', 15) }}</a></td></tr>
   {% else %}<tr><td colspan="6"><div class="empty"><h3>No proposed matches yet</h3><p>Keep your listings current; the barangay will reach out here.</p></div></td></tr>{% endfor %}</tbody>
 </table></div></section>

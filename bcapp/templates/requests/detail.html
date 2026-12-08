@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% from "partials/macros.html" import icon, badge, status, page_header, csrf %}
+{% from "partials/macros.html" import icon, badge, status, page_header, csrf, match_parts %}
 {% block title %}{{ req.ref }}{% endblock %}
 {% set R = current_user.role %}
 {% set S = req.status %}
@@ -43,10 +43,35 @@
       </div>
     </section>
 
-    {# ---------------------------------------------------------------- donor candidates #}
+    {# ---------------------------------------------------------------- donor offers + candidates #}
+    {% if offers %}
+    <section class="panel">
+      <div class="panel-heading"><div><h2>Donor offers</h2><p>These donors volunteered for this request. Confirm one to pair it; the others are thanked automatically.</p></div></div>
+      <div class="contributer-list">
+        {% for o in offers %}
+          <div class="contributer-row candidate">
+            <span class="rank">{{ icon('heart', 15) }}</span>
+            <span class="contributer-logo">{{ o.provider.initials }}</span>
+            <div class="contributer-name"><b>{{ o.provider.full_name }}</b><small>{{ icon('shield', 14) }} Verified donor · offered {{ o.created_at|d }}</small></div>
+            <div><small>Listing</small><b>{{ o.resource.name }}</b></div>
+            <div><small>Offers</small><b>{{ o.quantity }} of {{ req.quantity }} {{ req.unit }}</b></div>
+            <div><small>Note</small><b>{{ o.response_note or '–' }}</b></div>
+            <div class="match-score"><strong>{{ o.match_score or '–' }}%</strong><small>match</small></div>
+            {% if R == 'secretary' %}
+            <div class="d-flex gap-2">
+              <form method="post" action="{{ act }}confirm_offer">{{ csrf() }}<input type="hidden" name="match_id" value="{{ o.id }}"><button class="primary" type="submit">Confirm</button></form>
+              <form method="post" action="{{ act }}skip_offer">{{ csrf() }}<input type="hidden" name="match_id" value="{{ o.id }}"><button class="secondary" type="submit">Not needed</button></form>
+            </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
     {% if candidates is defined %}
     <section class="panel">
-      <div class="panel-heading"><div><h2>Suggested donors</h2><p>Ranked by item fit, available quantity and purok coverage. Suggestions only; the donor decides.</p></div></div>
+      <div class="panel-heading"><div><h2>Suggested donors</h2><p>Ranked by item fit, free quantity, purok coverage and track record. Suggestions only; the donor decides. <a href="{{ url_for('matching.board') }}">See all waiting requests</a></p></div></div>
       <div class="contributer-list">
         {% for c in candidates %}
           <div class="contributer-row candidate">
@@ -54,7 +79,7 @@
             <span class="contributer-logo">{{ c.provider.initials }}</span>
             <div class="contributer-name"><b>{{ c.provider.full_name }}</b><small>{{ icon('shield', 14) }} Verified donor{% if c.resource.is_simulated %} · <span class="sim-tag">Simulated</span>{% endif %}</small></div>
             <div><small>Listing</small><b>{{ c.resource.name }}</b></div>
-            <div><small>Available</small><b>{{ c.resource.quantity_available }} {{ c.resource.unit }}{% if not c.qty_ok %} (partial){% endif %}</b></div>
+            <div><small>Free now</small><b>{{ c.free }} {{ c.resource.unit }}{% if not c.qty_ok %} (partial){% endif %}</b></div>
             <div><small>Coverage</small><b>{{ c.resource.coverage }}</b></div>
             <div class="match-score"><strong>{{ c.score }}%</strong><small>match</small></div>
             {% if R == 'secretary' %}
@@ -62,8 +87,9 @@
               <button class="{{ 'primary' if loop.first else 'secondary' }}" type="submit">Propose</button></form>
             {% endif %}
           </div>
+          <details class="px-4 pb-3"><summary class="link-button">Why {{ c.score }}%?</summary>{{ match_parts(c) }}</details>
         {% else %}
-          <div class="empty"><h3>No compatible donor listing</h3><p>No verified donor lists a {{ req.category_label|lower }} item with stock. The captain can switch this request to barangay stock.</p></div>
+          <div class="empty"><h3>No compatible donor listing</h3><p>No verified donor has a fitting {{ req.category_label|lower }} item free. The captain can switch this request to barangay stock.</p></div>
         {% endfor %}
       </div>
     </section>
@@ -196,8 +222,8 @@
         </div>
         <div data-show-when="decision=approved"><div class="field"><label>Fulfill from</label>
           <div class="choice-row">
-            <label><input type="radio" name="path" value="barangay"> Barangay stock (treasurer)</label>
-            <label><input type="radio" name="path" value="provider"> Outside donor</label>
+            <label><input type="radio" name="path" value="barangay" {{ 'checked' if advice is defined and advice.path == 'barangay' }}> Barangay stock (treasurer)</label>
+            <label><input type="radio" name="path" value="provider" {{ 'checked' if advice is defined and advice.path == 'provider' }}> Outside donor</label>
           </div></div></div>
         <div data-show-when="decision=returned"><label class="mt-3">Return to
           <select name="return_to"><option value="evaluation">Secretary evaluation</option><option value="intake">Kagawad intake</option></select></label></div>
@@ -271,6 +297,15 @@
     <section class="panel action-card">
       <h3>Status</h3>
       <div class="waiting-note">{{ icon('history') }}<span>{{ who_has_it.get(S, req.status_label) }}</span></div>
+    </section>
+    {% endif %}
+
+    {% if advice is defined and staff %}
+    <section class="panel action-card advice-card">
+      <span class="eyebrow">Decision support · advisory</span>
+      <h3>{% if advice.path == 'barangay' %}Suggested: barangay stock{% elif advice.path == 'provider' %}Suggested: outside donor{% else %}No source found yet{% endif %}</h3>
+      <ul>{% for reason in advice.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+      {% if S == M.ST_DECISION %}<p class="field-hint mt-2">Barangay stock is released by the treasurer. Donor items are paired after your approval.</p>{% endif %}
     </section>
     {% endif %}
 

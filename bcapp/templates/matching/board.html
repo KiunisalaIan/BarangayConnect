@@ -1,0 +1,56 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, page_header, csrf, match_parts, priority_band %}
+{% block title %}Donor matching{% endblock %}
+{% set can_send = current_user.role == 'secretary' %}
+{% block content %}
+{{ page_header("Donor matching", "Approved requests waiting for a donor, paired with the best available listing. Highest priority claims stock first, so no units are promised twice.", "Decision support") }}
+<section class="human-banner">{{ icon('shield') }}<div><b>Suggestions only</b>
+  <p>Match score = {% for label, w in weights %}{{ label|lower }} {{ w }}{{ ', ' if not loop.last }}{% endfor %}. Personnel choose which pairings to send, and every donor decides for themselves. Requests for barangay stock never appear here; they go to the treasurer after the captain approves.</p></div></section>
+
+<form method="post" action="{{ url_for('matching.propose') }}">{{ csrf() }}
+<section class="panel">
+  <div class="panel-heading"><div><h2>Waiting for a donor</h2><p>{{ rows|length }} approved request{{ 's' if rows|length != 1 }}, highest priority first.</p></div>
+    {% if can_send and rows|selectattr('pick')|list %}<button class="primary" type="submit">{{ icon('match') }} Send selected proposals</button>{% endif %}</div>
+  {% for row in rows %}{% set r = row.req %}
+    <div class="board-row">
+      <div class="board-req">
+        <div class="d-flex gap-2 align-items-center flex-wrap">{{ priority_band(r.score_total) }}<span class="muted small">{{ r.urgency_label }}</span></div>
+        <a href="{{ url_for('requests.detail', ref=r.ref) }}"><b>{{ r.item_name }} ×{{ r.quantity }} {{ r.unit }}</b></a>
+        <small class="muted">{{ r.ref }} · {{ r.category_label }} · Purok {{ r.purok }} · approved {{ r.decided_at|d }}</small>
+      </div>
+      <div class="board-pick">
+        {% if row.offers %}
+          <div class="offer-note">{{ icon('heart') }}<span><b>{{ row.offers|length }} donor offer{{ 's' if row.offers|length != 1 }}</b> waiting for confirmation: {% for o in row.offers %}{{ o.provider.full_name }} ({{ o.quantity }}){{ ', ' if not loop.last }}{% endfor %}.
+            <a href="{{ url_for('requests.detail', ref=r.ref) }}">Review offers</a></span></div>
+        {% elif row.pick %}{% set e = row.pick %}
+          <label class="pick-head">
+            {% if can_send %}<input type="checkbox" name="pair" value="{{ r.id }}:{{ e.resource.id }}" checked>{% endif %}
+            <span><b>{{ e.provider.full_name }}</b>{% if e.resource.is_simulated %} <span class="sim-tag">Simulated</span>{% endif %}<br>
+              <small>{{ e.resource.name }} · gives {{ e.give }} of {{ r.quantity }}{% if not e.qty_ok %} (partial){% endif %}</small></span>
+            <strong class="pick-score">{{ e.score }}%</strong>
+          </label>
+          <details><summary class="link-button">Why this donor?</summary>{{ match_parts(e) }}</details>
+          {% if row.alternatives %}<small class="muted d-block mt-1">Also possible: {% for a in row.alternatives %}{{ a.provider.full_name }} ({{ a.score }}%){{ ', ' if not loop.last }}{% endfor %}</small>{% endif %}
+        {% else %}
+          <div class="waiting-note">{{ icon('history') }}<span>No verified donor has a fitting item free right now. The captain can switch this request to barangay stock.</span></div>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    <div class="empty"><h3>No approved requests are waiting for a donor</h3><p>Requests appear here after the captain approves them for an outside donor.</p></div>
+  {% endfor %}
+</section>
+</form>
+
+{% if waiting_reply %}
+<section class="panel">
+  <div class="panel-heading"><div><h2>Waiting for the donor’s answer</h2><p>Proposals already sent.</p></div></div>
+  <ul class="history-list">
+    {% for r in waiting_reply %}{% set am = r.active_match %}
+      <li><b><a href="{{ url_for('requests.detail', ref=r.ref) }}">{{ r.ref }}</a> · {{ r.item_name }} ×{{ r.quantity }}</b><small>sent {{ am.created_at|dt if am }}</small>
+        <p>{{ am.provider.full_name if am }} · {{ am.quantity if am }} {{ r.unit }}{% if am and am.match_score %} · match {{ am.match_score }}%{% endif %}</p></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

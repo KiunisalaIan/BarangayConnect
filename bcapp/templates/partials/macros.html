@@ -72,3 +72,17 @@
   </tbody>
 </table></div>
 {%- endmacro %}
+
+{# Score breakdown for one donor suggestion (dss.explain). #}
+{% macro match_parts(e) -%}
+<div class="why-list">
+  {% for label, pts, mx, note in e.parts %}
+    <div><span><b>{{ label }}</b> <small>{{ note }}</small></span><strong>{{ pts }}<small>/{{ mx }}</small></strong>
+      <div class="bc-progress"><i style="width: {{ (pts / mx * 100)|round }}%"></i></div></div>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro priority_band(score) -%}
+{% if score is none %}{{ badge('Not scored') }}{% elif score >= 70 %}{{ badge('High priority · ' ~ score, 'red') }}{% elif score >= 45 %}{{ badge('Medium priority · ' ~ score, 'amber') }}{% else %}{{ badge('Lower priority · ' ~ score, 'blue') }}{% endif %}
+{%- endmacro %}

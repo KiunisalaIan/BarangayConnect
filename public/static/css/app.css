@@ -548,3 +548,20 @@ form.inline { display: inline; }
 .side-account-link:hover { color: white; background: rgba(255,255,255,.06); }
 .human-banner form { margin: 0; }
 @media (max-width: 850px) { .side-account-link { display: none; } }
+/* Decision support */
+.board-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 20px; padding: 18px 22px; border-top: 1px solid var(--line); }
+.board-req { display: grid; gap: 5px; align-content: start; }
+.board-req a { color: var(--ink); }
+.pick-head { display: flex; gap: 12px; align-items: center; font-weight: 500; }
+.pick-head > span { flex: 1; }
+.pick-head small { color: var(--muted); }
+.pick-score { font-family: 'Manrope', sans-serif; font-size: 22px; color: var(--teal); }
+.why-list { display: grid; gap: 10px; margin-top: 10px; padding: 12px 14px; border-radius: 10px; background: var(--soft); }
+.why-list > div { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 12px; }
+.why-list > div .bc-progress { grid-column: 1 / -1; }
+.why-list small { color: var(--muted); }
+.offer-note { display: flex; gap: 10px; padding: 12px 14px; border-radius: 10px; color: #66559b; background: #eeebf8; font-size: 13px; }
+.advice-card { border-left: 4px solid var(--teal); }
+.advice-card ul { margin: 8px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 13px; }
+@media (max-width: 850px) { .board-row { grid-template-columns: 1fr; } }
+.why-list .bc-progress { background: white; }

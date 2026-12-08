@@ -20,7 +20,8 @@ NAV = {
     m.PROVIDER: [
         ("Dashboard", "home", "main.dashboard", {}),
         ("My resources", "resource", "resources.index", {}),
-        ("Proposed matches", "match", "resources.matches", {}),
+        ("Open needs", "heart", "resources.needs", {}),
+        ("My matches", "match", "resources.matches", {}),
         ("Notifications", "bell", "main.notifications", {}),
     ],
     m.KAGAWAD: [
@@ -32,6 +33,7 @@ NAV = {
     m.SECRETARY: [
         ("My work queue", "home", "main.dashboard", {}),
         ("File for a resident", "plus", "requests.new", {}),
+        ("Donor matching", "match", "matching.board", {}),
         ("All requests", "file", "requests.index", {}),
         ("Account verification", "shield", "admin.verification", {}),
         ("Reports & audit", "report", "reports.index", {}),
@@ -39,6 +41,7 @@ NAV = {
     ],
     m.CAPTAIN: [
         ("Decisions", "home", "main.dashboard", {}),
+        ("Donor matching", "match", "matching.board", {}),
         ("All requests", "file", "requests.index", {}),
         ("Reports & audit", "report", "reports.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
