@@ -1,0 +1,396 @@
+"""Database models for BarangayConnect.
+
+Statuses and role names are plain strings so they read clearly in Postgres and in reports.
+"""
+from datetime import datetime, timezone
+
+from flask_login import UserMixin
+from sqlalchemy import event
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from .extensions import db
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+# --------------------------------------------------------------------------- roles
+
+RESIDENT = "resident"
+PROVIDER = "provider"
+KAGAWAD = "kagawad"
+SECRETARY = "secretary"
+CAPTAIN = "captain"
+TREASURER = "treasurer"
+ADMIN = "admin"
+
+STAFF_ROLES = (KAGAWAD, SECRETARY, CAPTAIN, TREASURER)
+ROLE_LABELS = {
+    RESIDENT: "Resident",
+    PROVIDER: "Verified provider",
+    KAGAWAD: "Barangay kagawad",
+    SECRETARY: "Barangay secretary",
+    CAPTAIN: "Barangay captain",
+    TREASURER: "Barangay treasurer",
+    ADMIN: "Technical administrator",
+}
+ID_PREFIX = {RESIDENT: "RES", PROVIDER: "ORG", ADMIN: "ADM"}  # staff use BRG
+
+# ------------------------------------------------------------------------ categories
+
+CATEGORIES = {
+    "health": ("Health-related supplies", "Wheelchairs, hygiene kits, first-aid kits, approved non-prescription items"),
+    "education": ("Education", "Books, school supplies, learning materials, approved devices"),
+    "relief": ("Emergency / disaster relief", "Food packs, blankets, hygiene kits, permitted relief items"),
+}
+
+URGENCY = {
+    "urgent": ("Urgent, within 2 days", 30),
+    "soon": ("Soon, within 1 week", 18),
+    "standard": ("Standard, can wait 2+ weeks", 8),
+}
+
+# --------------------------------------------------------------------- request flow
+
+ST_SUBMITTED = "submitted"            # waiting for a kagawad to take it
+ST_INTAKE = "intake"                  # kagawad checking purok clearance, interviewing
+ST_EVALUATION = "evaluation"          # secretary evaluating documents
+ST_DECISION = "for_decision"          # captain decides, score attached
+ST_REJECTED = "rejected"
+ST_STOCK_CHECK = "stock_check"        # Path A: treasurer checks barangay stock
+ST_SCHEDULED = "scheduled"            # Path A: release date set (stock ready or awaited)
+ST_MATCHING = "matching"              # Path B: staff to propose a provider
+ST_MATCH_PROPOSED = "match_proposed"  # Path B: waiting for provider
+ST_MATCH_ACCEPTED = "match_accepted"  # Path B: provider will hand over
+ST_COMPLETED = "completed"            # handover recorded
+ST_CANCELLED = "cancelled"
+
+STATUS_LABELS = {
+    ST_SUBMITTED: ("Submitted", "neutral"),
+    ST_INTAKE: ("Kagawad intake", "amber"),
+    ST_EVALUATION: ("Secretary evaluation", "amber"),
+    ST_DECISION: ("Awaiting captain", "violet"),
+    ST_REJECTED: ("Rejected", "red"),
+    ST_STOCK_CHECK: ("Approved, stock check", "blue"),
+    ST_SCHEDULED: ("Release scheduled", "blue"),
+    ST_MATCHING: ("Approved, finding provider", "blue"),
+    ST_MATCH_PROPOSED: ("Provider match proposed", "blue"),
+    ST_MATCH_ACCEPTED: ("Provider accepted", "green"),
+    ST_COMPLETED: ("Completed", "green"),
+    ST_CANCELLED: ("Cancelled", "neutral"),
+}
+OPEN_STATUSES = [s for s in STATUS_LABELS if s not in (ST_REJECTED, ST_COMPLETED, ST_CANCELLED)]
+
+PATH_BARANGAY = "barangay"   # Path A
+PATH_PROVIDER = "provider"   # Path B
+
+VULNERABILITY_FACTORS = {
+    "senior": "Senior citizen in household",
+    "pwd": "Person with disability",
+    "solo_parent": "Solo parent",
+    "pregnant": "Pregnant or nursing",
+    "child": "Infant or young child",
+    "no_income": "No regular household income",
+}
+SEVERITY = {"high": ("High", 30), "moderate": ("Moderate", 18), "low": ("Low", 8)}
+
+
+class User(UserMixin, db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    account_id = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    email = db.Column(db.String(255), unique=True, nullable=True)
+    password_hash = db.Column(db.String(255), nullable=True)  # walk-in residents may have no login
+    role = db.Column(db.String(20), nullable=False, index=True)
+    full_name = db.Column(db.String(150), nullable=False)
+    mobile = db.Column(db.String(30))
+    address = db.Column(db.String(255))
+    purok = db.Column(db.Integer)
+    # Provider-only fields
+    org_type = db.Column(db.String(80))
+    contact_person = db.Column(db.String(150))
+    coverage = db.Column(db.String(150))
+    is_simulated = db.Column(db.Boolean, default=False, nullable=False)
+
+    status = db.Column(db.String(20), default="pending", nullable=False)  # pending|verified|rejected|disabled
+    verified_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    verified_at = db.Column(db.DateTime(timezone=True))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+    def set_password(self, raw):
+        self.password_hash = generate_password_hash(raw)
+
+    def check_password(self, raw):
+        return bool(self.password_hash) and check_password_hash(self.password_hash, raw)
+
+    @property
+    def is_active(self):
+        return self.status != "disabled"
+
+    @property
+    def is_staff(self):
+        return self.role in STAFF_ROLES
+
+    @property
+    def role_label(self):
+        return ROLE_LABELS.get(self.role, self.role)
+
+    @property
+    def initials(self):
+        parts = [p for p in self.full_name.split() if p[:1].isalpha()]
+        return "".join(p[0] for p in parts[:2]).upper() or "?"
+
+    @property
+    def first_name(self):
+        return self.full_name.split()[0] if self.full_name else ""
+
+
+class AssistanceRequest(db.Model):
+    __tablename__ = "requests"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ref = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    resident_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    filed_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))  # staff filing on a resident's behalf
+    category = db.Column(db.String(20), nullable=False)
+    item_name = db.Column(db.String(150), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    unit = db.Column(db.String(30), default="pcs")
+    urgency = db.Column(db.String(20), nullable=False)
+    explanation = db.Column(db.Text, nullable=False)
+    purok = db.Column(db.Integer, nullable=False)
+    purok_clearance_no = db.Column(db.String(60))
+    status = db.Column(db.String(30), default=ST_SUBMITTED, nullable=False, index=True)
+    duplicate_of_id = db.Column(db.Integer, db.ForeignKey("requests.id"))
+
+    # Step 1-2: kagawad intake
+    kagawad_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    clearance_verified = db.Column(db.Boolean, default=False, nullable=False)
+    clearance_verified_at = db.Column(db.DateTime(timezone=True))
+    interview_notes = db.Column(db.Text)
+    household_size = db.Column(db.Integer)
+    vulnerability = db.Column(db.String(255), default="")  # comma-separated VULNERABILITY_FACTORS keys
+    intake_at = db.Column(db.DateTime(timezone=True))
+
+    # Step 3: secretary evaluation
+    secretary_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    severity = db.Column(db.String(20))
+    evaluation_notes = db.Column(db.Text)
+    evaluated_at = db.Column(db.DateTime(timezone=True))
+
+    # Advisory priority score (snapshot taken when forwarded to the captain)
+    score_urgency = db.Column(db.Integer)
+    score_vulnerability = db.Column(db.Integer)
+    score_severity = db.Column(db.Integer)
+    score_waiting = db.Column(db.Integer)
+    score_total = db.Column(db.Integer, index=True)
+    scored_at = db.Column(db.DateTime(timezone=True))
+
+    # Step 4: captain decision
+    decision = db.Column(db.String(20))  # approved|rejected|returned
+    decision_reason = db.Column(db.Text)
+    decided_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    decided_at = db.Column(db.DateTime(timezone=True))
+    fulfillment_path = db.Column(db.String(20))
+
+    # Step 5A: treasurer
+    stock_resource_id = db.Column(db.Integer, db.ForeignKey("resources.id"))
+    stock_available = db.Column(db.Boolean)
+    release_date = db.Column(db.Date)
+    treasurer_notes = db.Column(db.Text)
+
+    # Step 6: handover
+    quantity_supplied = db.Column(db.Integer)
+    handover_notes = db.Column(db.Text)
+    handed_over_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    handed_over_at = db.Column(db.DateTime(timezone=True))
+    received_ack_at = db.Column(db.DateTime(timezone=True))
+
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    resident = db.relationship("User", foreign_keys=[resident_id])
+    filed_by = db.relationship("User", foreign_keys=[filed_by_id])
+    kagawad = db.relationship("User", foreign_keys=[kagawad_id])
+    secretary = db.relationship("User", foreign_keys=[secretary_id])
+    decided_by = db.relationship("User", foreign_keys=[decided_by_id])
+    handed_over_by = db.relationship("User", foreign_keys=[handed_over_by_id])
+    stock_resource = db.relationship("Resource", foreign_keys=[stock_resource_id])
+    duplicate_of = db.relationship("AssistanceRequest", remote_side=[id])
+    attachments = db.relationship("Attachment", back_populates="request", order_by="Attachment.created_at")
+    matches = db.relationship("Match", back_populates="request", order_by="Match.created_at.desc()")
+
+    @property
+    def status_label(self):
+        return STATUS_LABELS.get(self.status, (self.status, "neutral"))[0]
+
+    @property
+    def status_tone(self):
+        return STATUS_LABELS.get(self.status, (self.status, "neutral"))[1]
+
+    @property
+    def category_label(self):
+        return CATEGORIES.get(self.category, (self.category,))[0]
+
+    @property
+    def urgency_label(self):
+        return URGENCY.get(self.urgency, (self.urgency,))[0]
+
+    @property
+    def vulnerability_list(self):
+        return [v for v in (self.vulnerability or "").split(",") if v]
+
+    @property
+    def shortfall(self):
+        if self.quantity_supplied is None:
+            return None
+        return max(self.quantity - self.quantity_supplied, 0)
+
+    @property
+    def active_match(self):
+        for m in self.matches:
+            if m.status in ("proposed", "accepted", "handed_over"):
+                return m
+        return None
+
+    @property
+    def is_open(self):
+        return self.status in OPEN_STATUSES
+
+
+class Attachment(db.Model):
+    __tablename__ = "attachments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    request_id = db.Column(db.Integer, db.ForeignKey("requests.id"), index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True)  # account verification documents
+    kind = db.Column(db.String(30), nullable=False)  # purok_clearance|supporting|verification|handover
+    filename = db.Column(db.String(255), nullable=False)
+    storage_key = db.Column(db.String(512), nullable=False)
+    content_type = db.Column(db.String(100))
+    size = db.Column(db.Integer)
+    uploaded_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+    request = db.relationship("AssistanceRequest", back_populates="attachments")
+    uploaded_by = db.relationship("User", foreign_keys=[uploaded_by_id])
+
+    KIND_LABELS = {
+        "purok_clearance": "Purok clearance",
+        "supporting": "Supporting document",
+        "verification": "Verification document",
+        "handover": "Handover proof",
+    }
+
+    @property
+    def kind_label(self):
+        return self.KIND_LABELS.get(self.kind, self.kind)
+
+
+class Resource(db.Model):
+    """An item listing. provider_id NULL means barangay-managed stock (Path A)."""
+
+    __tablename__ = "resources"
+
+    id = db.Column(db.Integer, primary_key=True)
+    provider_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True)
+    name = db.Column(db.String(150), nullable=False)
+    category = db.Column(db.String(20), nullable=False)
+    quantity_available = db.Column(db.Integer, nullable=False, default=0)
+    unit = db.Column(db.String(30), default="pcs")
+    coverage = db.Column(db.String(150), default="All puroks")
+    notes = db.Column(db.String(255))
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    is_simulated = db.Column(db.Boolean, default=False, nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    provider = db.relationship("User", foreign_keys=[provider_id])
+
+    @property
+    def category_label(self):
+        return CATEGORIES.get(self.category, (self.category,))[0]
+
+    @property
+    def owner_label(self):
+        return self.provider.full_name if self.provider else "Barangay stock"
+
+
+class Match(db.Model):
+    """A proposed external donation (Path B). Advisory: the provider decides."""
+
+    __tablename__ = "matches"
+
+    id = db.Column(db.Integer, primary_key=True)
+    request_id = db.Column(db.Integer, db.ForeignKey("requests.id"), nullable=False, index=True)
+    provider_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    resource_id = db.Column(db.Integer, db.ForeignKey("resources.id"), nullable=False)
+    match_score = db.Column(db.Integer)
+    quantity = db.Column(db.Integer, nullable=False)
+    status = db.Column(db.String(20), default="proposed", nullable=False)  # proposed|accepted|declined|withdrawn|handed_over
+    proposed_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    response_note = db.Column(db.Text)
+    responded_at = db.Column(db.DateTime(timezone=True))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+    request = db.relationship("AssistanceRequest", back_populates="matches")
+    provider = db.relationship("User", foreign_keys=[provider_id])
+    resource = db.relationship("Resource")
+    proposed_by = db.relationship("User", foreign_keys=[proposed_by_id])
+
+
+class Notification(db.Model):
+    __tablename__ = "notifications"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    title = db.Column(db.String(150), nullable=False)
+    message = db.Column(db.String(500), nullable=False)
+    link = db.Column(db.String(255))
+    icon = db.Column(db.String(20), default="bell")
+    read_at = db.Column(db.DateTime(timezone=True))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class AuditLog(db.Model):
+    """Append-only. Updates and deletes are refused by the ORM and by a Postgres trigger."""
+
+    __tablename__ = "audit_logs"
+
+    id = db.Column(db.BigInteger, primary_key=True)
+    actor_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    actor_name = db.Column(db.String(150), nullable=False)  # kept even if the account changes
+    actor_role = db.Column(db.String(20))
+    action = db.Column(db.String(80), nullable=False)
+    entity_type = db.Column(db.String(30))
+    entity_ref = db.Column(db.String(40), index=True)
+    details = db.Column(db.Text)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class AuditLogImmutable(Exception):
+    pass
+
+
+@event.listens_for(AuditLog, "before_update")
+def _no_audit_update(mapper, connection, target):
+    raise AuditLogImmutable("Audit history is append-only")
+
+
+@event.listens_for(AuditLog, "before_delete")
+def _no_audit_delete(mapper, connection, target):
+    raise AuditLogImmutable("Audit history is append-only")
+
+
+AUDIT_TRIGGER_SQL = """
+CREATE OR REPLACE FUNCTION bc_audit_append_only() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'audit_logs is append-only';
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS audit_logs_append_only ON audit_logs;
+CREATE TRIGGER audit_logs_append_only BEFORE UPDATE OR DELETE ON audit_logs
+  FOR EACH ROW EXECUTE FUNCTION bc_audit_append_only();
+"""

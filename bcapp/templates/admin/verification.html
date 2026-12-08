@@ -1,0 +1,31 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, page_header, csrf %}
+{% block title %}Account verification{% endblock %}
+{% block content %}
+{{ page_header("Account verification", "Check each resident’s or donor’s document before activating the account.", barangay_name) }}
+<section class="panel">
+  {% for u in pending %}
+    <div class="review-drawer mb-0 border-0 border-bottom rounded-0">
+      <div class="drawer-main">
+        <div class="panel-heading"><div><span class="eyebrow">{{ u.role_label }} · {{ u.account_id }}</span><h2>{{ u.full_name }}</h2><p>Registered {{ u.created_at|dt }}</p></div>{{ badge('Pending', 'amber') }}</div>
+        <div class="detail-grid">
+          <div><small>Email</small><b>{{ u.email or '–' }}</b></div>
+          <div><small>Mobile</small><b>{{ u.mobile or '–' }}</b></div>
+          <div><small>{{ 'Purok' if u.role == 'resident' else 'Type' }}</small><b>{{ u.purok if u.role == 'resident' else (u.org_type or '–') }}</b></div>
+          <div><small>Address</small><b>{{ u.address or '–' }}</b></div>
+        </div>
+        {% if docs.get(u.id) %}<div class="px-4 pb-4 doc-list"><a href="{{ url_for('main.file', att_id=docs[u.id].id) }}" target="_blank" rel="noopener">{{ icon('file') }}<span><b>{{ docs[u.id].filename }}</b><small>Verification document</small></span><span>View</span></a></div>{% endif %}
+      </div>
+      <div class="drawer-review">
+        <h3>Decision</h3><p>Rejecting needs a reason, which the applicant sees.</p>
+        <form method="post" action="{{ url_for('admin.verify', uid=u.id) }}">{{ csrf() }}
+          <label>Note<textarea name="note" rows="3"></textarea></label>
+          <div class="review-actions"><button class="danger" name="decision" value="rejected" type="submit">Reject</button><button class="primary" name="decision" value="verified" type="submit">{{ icon('check') }} Verify</button></div>
+        </form>
+      </div>
+    </div>
+  {% else %}
+    <div class="empty"><h3>No accounts waiting</h3><p>New registrations will appear here.</p></div>
+  {% endfor %}
+</section>
+{% endblock %}

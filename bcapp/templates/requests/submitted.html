@@ -1,0 +1,17 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon %}
+{% block title %}Request submitted{% endblock %}
+{% block content %}
+<div class="contained-success">
+  <span class="success-icon">{{ icon('check', 28) }}</span>
+  <span class="eyebrow">Request submitted</span>
+  <h1>We’ve received the request</h1>
+  <p>A kagawad will check the purok clearance and arrange the interview. Every status change appears in notifications.</p>
+  {% if dup %}<div class="dup-alert mt-3">{{ icon('history') }} Possible duplicate of {{ dup.ref }} ({{ dup.item_name }}). Staff will check it; nothing was blocked.</div>{% endif %}
+  <div class="reference"><span>Request reference</span><b>{{ req.ref }}</b></div>
+  <div class="button-row">
+    <a class="secondary" href="{{ url_for('main.dashboard') }}">Back to dashboard</a>
+    <a class="primary" href="{{ url_for('requests.detail', ref=req.ref) }}">Track request {{ icon('arrow') }}</a>
+  </div>
+</div>
+{% endblock %}

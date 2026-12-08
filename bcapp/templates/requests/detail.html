@@ -1,0 +1,316 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, status, page_header, csrf %}
+{% block title %}{{ req.ref }}{% endblock %}
+{% set R = current_user.role %}
+{% set S = req.status %}
+{% set act = url_for('requests.act', ref=req.ref, action='') %}
+{% set who_has_it = {
+  M.ST_SUBMITTED: "Waiting for a kagawad to take the request for intake.",
+  M.ST_INTAKE: "With " ~ (req.kagawad.full_name if req.kagawad else "a kagawad") ~ " for purok clearance check and interview.",
+  M.ST_EVALUATION: "With the barangay secretary for evaluation.",
+  M.ST_DECISION: "Waiting for the barangay captain’s decision.",
+  M.ST_STOCK_CHECK: "Approved. The treasurer is checking barangay stock.",
+  M.ST_SCHEDULED: ("Release scheduled for " ~ (req.release_date|d) ~ ".") if req.stock_available else ("Waiting for stock; expected " ~ (req.release_date|d) ~ "."),
+  M.ST_MATCHING: "Approved. The secretary is finding a verified donor.",
+  M.ST_MATCH_PROPOSED: "A donor has been asked and has not answered yet.",
+  M.ST_MATCH_ACCEPTED: "A donor accepted. Handover is being arranged.",
+  M.ST_COMPLETED: "Handover recorded.",
+  M.ST_REJECTED: "Not approved.",
+  M.ST_CANCELLED: "Withdrawn.",
+} %}
+{% block content %}
+{% call page_header(req.item_name ~ " ×" ~ req.quantity ~ " " ~ req.unit, req.category_label ~ " · Filed " ~ (req.created_at|dt) ~ " · Purok " ~ req.purok, req.ref) %}
+  {{ status(req) }}
+{% endcall %}
+
+{% if req.duplicate_of and staff %}
+<div class="dup-alert">{{ icon('history') }} Possible duplicate of <a href="{{ url_for('requests.detail', ref=req.duplicate_of.ref) }}">{{ req.duplicate_of.ref }}</a> ({{ req.duplicate_of.item_name }}, {{ req.duplicate_of.status_label|lower }}). Check before continuing.</div>
+{% endif %}
+
+<div class="detail-layout">
+  <div>
+    {# ---------------------------------------------------------------- progress #}
+    <section class="panel tracking-card">
+      <div class="request-title"><div><span class="eyebrow">Progress</span><h2>{{ who_has_it.get(S, req.status_label) }}</h2>
+        <p>{% if req.fulfillment_path %}{{ 'Path A · barangay stock' if req.fulfillment_path == 'barangay' else 'Path B · outside donor' }}{% else %}Fixed review order set by {{ barangay_name }}{% endif %}</p></div></div>
+      <div class="timeline">
+        {% for title, when, text, state in steps %}
+          <div class="timeline-item {{ 'done' if state == True }} {{ 'rejected' if state == 'rejected' }}">
+            <span class="timeline-marker">{% if state == True %}{{ icon('check', 15) }}{% elif state == 'rejected' %}✕{% else %}{{ loop.index }}{% endif %}</span>
+            <div><b>{{ title }}</b><small>{{ when|dt if when else ('Done' if state == True else 'Pending') }}</small><p>{{ text }}</p></div>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    {# ---------------------------------------------------------------- donor candidates #}
+    {% if candidates is defined %}
+    <section class="panel">
+      <div class="panel-heading"><div><h2>Suggested donors</h2><p>Ranked by item fit, available quantity and purok coverage. Suggestions only; the donor decides.</p></div></div>
+      <div class="contributer-list">
+        {% for c in candidates %}
+          <div class="contributer-row candidate">
+            <span class="rank">{{ loop.index }}</span>
+            <span class="contributer-logo">{{ c.provider.initials }}</span>
+            <div class="contributer-name"><b>{{ c.provider.full_name }}</b><small>{{ icon('shield', 14) }} Verified donor{% if c.resource.is_simulated %} · <span class="sim-tag">Simulated</span>{% endif %}</small></div>
+            <div><small>Listing</small><b>{{ c.resource.name }}</b></div>
+            <div><small>Available</small><b>{{ c.resource.quantity_available }} {{ c.resource.unit }}{% if not c.qty_ok %} (partial){% endif %}</b></div>
+            <div><small>Coverage</small><b>{{ c.resource.coverage }}</b></div>
+            <div class="match-score"><strong>{{ c.score }}%</strong><small>match</small></div>
+            {% if R == 'secretary' %}
+            <form method="post" action="{{ act }}propose">{{ csrf() }}<input type="hidden" name="resource_id" value="{{ c.resource.id }}">
+              <button class="{{ 'primary' if loop.first else 'secondary' }}" type="submit">Propose</button></form>
+            {% endif %}
+          </div>
+        {% else %}
+          <div class="empty"><h3>No compatible donor listing</h3><p>No verified donor lists a {{ req.category_label|lower }} item with stock. The captain can switch this request to barangay stock.</p></div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {# ---------------------------------------------------------------- details #}
+    <section class="panel">
+      <div class="panel-heading"><div><h2>Request details</h2><p>{% if req.filed_by %}Filed by {{ req.filed_by.full_name }} ({{ req.filed_by.role_label|lower }}) on the resident’s behalf.{% else %}Filed by the resident.{% endif %}</p></div></div>
+      <div class="section-pad">
+        <div class="kv">
+          {% if staff %}<div><small>Resident</small><b>{{ req.resident.full_name }}</b></div>
+          <div><small>Contact</small><b>{{ req.resident.mobile or '–' }}</b></div>{% endif %}
+          <div><small>Category</small><b>{{ req.category_label }}</b></div>
+          <div><small>Quantity</small><b>{{ req.quantity }} {{ req.unit }}</b></div>
+          <div><small>Urgency</small><b>{{ req.urgency_label }}</b></div>
+          <div><small>Purok clearance</small><b>{{ req.purok_clearance_no or 'Uploaded' }}{% if req.clearance_verified %} {{ badge('Checked', 'green') }}{% endif %}</b></div>
+          {% if req.decision_reason and req.decided_at %}<div><small>Captain’s reason</small><b>{{ req.decision_reason }}</b></div>{% endif %}
+          {% if req.release_date %}<div><small>Release date</small><b>{{ req.release_date|d }}</b></div>{% endif %}
+          {% if req.quantity_supplied is not none %}<div><small>Supplied</small><b>{{ req.quantity_supplied }} of {{ req.quantity }}{% if req.shortfall %} · short {{ req.shortfall }}{% endif %}</b></div>{% endif %}
+        </div>
+        <div class="need-box mt-3"><small>Explanation of need</small><p>{{ req.explanation }}</p></div>
+        {% if req.attachments %}
+        <h3 class="h6 mt-4 mb-2">Documents</h3>
+        <div class="doc-list">
+          {% for a in req.attachments %}
+            <a href="{{ url_for('main.file', att_id=a.id) }}" target="_blank" rel="noopener">{{ icon('file') }}<span><b>{{ a.filename }}</b><small>{{ a.kind_label }} · {{ (a.size or 0) // 1024 }} KB · {{ a.created_at|d }}</small></span><span>View</span></a>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if staff and (req.intake_at or req.evaluation_notes) %}
+    <section class="panel">
+      <div class="panel-heading"><div><h2>Intake &amp; evaluation record</h2><p>Recorded by barangay personnel.</p></div></div>
+      <div class="section-pad">
+        <div class="kv">
+          <div><small>Kagawad</small><b>{{ req.kagawad.full_name if req.kagawad else '–' }}</b></div>
+          <div><small>Household size</small><b>{{ req.household_size or '–' }}</b></div>
+          <div><small>Secretary</small><b>{{ req.secretary.full_name if req.secretary else '–' }}</b></div>
+          <div><small>Severity</small><b>{{ M.SEVERITY[req.severity][0] if req.severity else '–' }}</b></div>
+        </div>
+        {% if req.vulnerability_list %}<p class="mt-3">{% for v in req.vulnerability_list %}{{ badge(M.VULNERABILITY_FACTORS[v], 'violet') }} {% endfor %}</p>{% endif %}
+        {% if req.interview_notes %}<div class="need-box mt-3"><small>Interview notes</small><p>{{ req.interview_notes }}</p></div>{% endif %}
+        {% if req.evaluation_notes %}<div class="need-box mt-3"><small>Evaluation notes</small><p>{{ req.evaluation_notes }}</p></div>{% endif %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if req.matches and staff %}
+    <section class="panel">
+      <div class="panel-heading"><div><h2>Donor match history</h2></div></div>
+      <ul class="history-list">
+        {% for x in req.matches %}<li><b>{{ x.provider.full_name }} · {{ x.resource.name }}</b><small>{{ x.created_at|dt }}</small><p>{{ x.status|capitalize }}{% if x.match_score %} · match {{ x.match_score }}%{% endif %}{% if x.response_note %} · “{{ x.response_note }}”{% endif %}</p></li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    {% if history is defined %}
+    <section class="panel">
+      <div class="panel-heading"><div><h2>Audit history</h2><p>Append-only record of every action on this request.</p></div></div>
+      <ul class="history-list">
+        {% for h in history %}<li><b>{{ h.action }}</b><small>{{ h.created_at|dt }}</small><p>{{ h.actor_name }}{% if h.actor_role and h.actor_role != 'system' %} ({{ M.ROLE_LABELS.get(h.actor_role, h.actor_role) }}){% endif %}{% if h.details %} · {{ h.details }}{% endif %}</p></li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+
+  {# ==================================================================== actions #}
+  <div>
+    {% set shown = namespace(any=False) %}
+
+    {% if R == 'kagawad' and S == M.ST_SUBMITTED %}{% set shown.any = True %}
+    <section class="panel action-card">
+      <h3>Take this request for intake</h3><p>You will check the purok clearance and interview the resident.</p>
+      <form method="post" action="{{ act }}claim">{{ csrf() }}<button class="primary wide" type="submit">{{ icon('user') }} Assign to me</button></form>
+    </section>
+    {% endif %}
+
+    {% if R == 'kagawad' and S == M.ST_INTAKE and req.kagawad_id == current_user.id %}{% set shown.any = True %}
+    <section class="panel action-card">
+      <h3>Intake and interview</h3><p>Forward to the secretary once the purok clearance is checked.</p>
+      <form method="post" action="{{ act }}intake" enctype="multipart/form-data">{{ csrf() }}
+        <label>Purok clearance number<input name="purok_clearance_no" value="{{ req.purok_clearance_no or '' }}"></label>
+        <label>Upload clearance <span class="optional">if brought in person</span><input class="upload-input" type="file" name="clearance" accept=".pdf,.jpg,.jpeg,.png"></label>
+        <label class="check mt-3"><input type="checkbox" name="clearance_ok" required> I checked the purok clearance</label>
+        <label>Household size<input type="number" min="1" name="household_size" value="{{ req.household_size or '' }}"></label>
+        <div class="field"><label>Vulnerability (counts toward the advisory score)</label>
+          <div class="check-grid">{% for key, label in M.VULNERABILITY_FACTORS.items() %}<label><input type="checkbox" name="v_{{ key }}" {{ 'checked' if key in req.vulnerability_list }}> {{ label }}</label>{% endfor %}</div></div>
+        <label>Interview notes <span class="required-mark">*</span><textarea name="interview_notes" rows="4" required>{{ req.interview_notes or '' }}</textarea></label>
+        <div class="button-row"><button class="primary wide" type="submit">{{ icon('arrow') }} Forward to secretary</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if R in ['kagawad', 'secretary'] and S == M.ST_INTAKE and kagawads %}
+    <section class="panel action-card">
+      <h3>Reassign intake</h3><p>Currently with {{ req.kagawad.full_name if req.kagawad else 'nobody' }}.</p>
+      <form method="post" action="{{ act }}reassign">{{ csrf() }}
+        <select name="kagawad_id">{% for k in kagawads %}<option value="{{ k.id }}" {{ 'selected' if k.id == req.kagawad_id }}>{{ k.full_name }}</option>{% endfor %}</select>
+        <div class="button-row"><button class="secondary wide" type="submit">Reassign</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if R == 'secretary' and S == M.ST_EVALUATION %}{% set shown.any = True %}
+    <section class="panel action-card">
+      <h3>Evaluation</h3><p>Check the request and documents. Forwarding calculates the advisory score.</p>
+      <form method="post" action="{{ act }}evaluate">{{ csrf() }}
+        <div class="choice-row">
+          <label><input type="radio" name="result" value="forward" checked> Complete, forward to captain</label>
+          <label><input type="radio" name="result" value="return"> Incomplete, return to kagawad</label>
+        </div>
+        <div data-show-when="result=forward"><label class="mt-3">Severity of need <span class="required-mark">*</span>
+          <select name="severity"><option value="">Select</option>{% for key, (label, pts) in M.SEVERITY.items() %}<option value="{{ key }}" {{ 'selected' if req.severity == key }}>{{ label }}</option>{% endfor %}</select></label></div>
+        <label>Evaluation notes <span class="required-mark">*</span><textarea name="evaluation_notes" rows="4" required>{{ req.evaluation_notes or '' }}</textarea></label>
+        <div class="button-row"><button class="primary wide" type="submit">Save evaluation</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if R == 'captain' and S == M.ST_DECISION %}{% set shown.any = True %}
+    <section class="panel action-card">
+      <h3>Your decision</h3><p>The score of {{ req.score_total }} is advisory. A reason is required.</p>
+      <form method="post" action="{{ act }}decide">{{ csrf() }}
+        <div class="choice-row">
+          <label><input type="radio" name="decision" value="approved" required> Approve</label>
+          <label><input type="radio" name="decision" value="returned"> Return</label>
+          <label><input type="radio" name="decision" value="rejected"> Reject</label>
+        </div>
+        <div data-show-when="decision=approved"><div class="field"><label>Fulfill from</label>
+          <div class="choice-row">
+            <label><input type="radio" name="path" value="barangay"> Barangay stock (treasurer)</label>
+            <label><input type="radio" name="path" value="provider"> Outside donor</label>
+          </div></div></div>
+        <div data-show-when="decision=returned"><label class="mt-3">Return to
+          <select name="return_to"><option value="evaluation">Secretary evaluation</option><option value="intake">Kagawad intake</option></select></label></div>
+        <label>Reason <span class="required-mark">*</span><textarea name="reason" rows="3" required></textarea></label>
+        <div class="button-row"><button class="primary wide" type="submit">{{ icon('check') }} Record decision</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if R == 'treasurer' and S in [M.ST_STOCK_CHECK, M.ST_SCHEDULED] %}{% set shown.any = True %}
+    <section class="panel action-card">
+      <h3>{{ 'Stock check' if S == M.ST_STOCK_CHECK else 'Update release' }}</h3>
+      <p>Approved for barangay stock. Reserve items and set the release date, or schedule for when stock arrives.</p>
+      <form method="post" action="{{ act }}stock">{{ csrf() }}
+        <div class="choice-row">
+          <label><input type="radio" name="available" value="yes" {{ 'checked' if req.stock_available != False }}> In stock</label>
+          <label><input type="radio" name="available" value="no" {{ 'checked' if req.stock_available == False }}> Not available yet</label>
+        </div>
+        <div data-show-when="available=yes"><label class="mt-3">Stock item
+          <select name="resource_id"><option value="">Select</option>{% for s in stock %}<option value="{{ s.id }}" {{ 'selected' if s.id == req.stock_resource_id }}>{{ s.name }} · {{ s.quantity_available }} {{ s.unit }} left</option>{% endfor %}</select></label>
+          {% if not stock %}<small class="field-hint">No {{ req.category_label|lower }} items in barangay stock. <a href="{{ url_for('resources.edit') }}">Add stock</a></small>{% endif %}</div>
+        <label>{{ 'Release date' }} <span class="required-mark">*</span><input type="date" name="release_date" value="{{ req.release_date or '' }}" required></label>
+        <label>Notes<textarea name="treasurer_notes" rows="2">{{ req.treasurer_notes or '' }}</textarea></label>
+        <div class="button-row"><button class="primary wide" type="submit">Save stock check</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if R == 'secretary' and S == M.ST_MATCHING %}{% set shown.any = True %}
+    <section class="panel action-card"><h3>Find a donor</h3><p>Pick one of the suggested donors on the left. They will be asked to accept or decline.</p></section>
+    {% endif %}
+
+    {% if R == 'secretary' and S == M.ST_MATCH_PROPOSED and req.active_match %}{% set shown.any = True %}
+    <section class="panel action-card">
+      <h3>Waiting for {{ req.active_match.provider.full_name }}</h3><p>Proposed {{ req.active_match.created_at|dt }}. You can withdraw and pick another donor.</p>
+      <form method="post" action="{{ act }}withdraw">{{ csrf() }}<button class="secondary wide" type="submit">Withdraw proposal</button></form>
+    </section>
+    {% endif %}
+
+    {% if R == 'captain' and S in [M.ST_STOCK_CHECK, M.ST_SCHEDULED, M.ST_MATCHING] %}
+    <section class="panel action-card">
+      <h3>Change fulfillment path</h3><p>Switch to {{ 'an outside donor' if req.fulfillment_path == 'barangay' else 'barangay stock' }} if the current path can’t supply the item.</p>
+      <form method="post" action="{{ act }}reroute">{{ csrf() }}
+        <label>Reason <span class="required-mark">*</span><textarea name="reason" rows="2" required></textarea></label>
+        <div class="button-row"><button class="secondary wide" type="submit">Switch path</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if R in ['kagawad', 'secretary', 'treasurer'] and ((S == M.ST_SCHEDULED and req.stock_available) or S == M.ST_MATCH_ACCEPTED) %}{% set shown.any = True %}
+    <section class="panel action-card">
+      <h3>Record handover</h3><p>{% if S == M.ST_MATCH_ACCEPTED %}From {{ req.active_match.provider.full_name }}.{% else %}From barangay stock, scheduled {{ req.release_date|d }}.{% endif %} Record what the resident received; any shortfall is kept.</p>
+      <form method="post" action="{{ act }}handover" enctype="multipart/form-data">{{ csrf() }}
+        <label>Amount handed over <span class="required-mark">*</span><input type="number" min="0" max="{{ req.quantity }}" name="quantity_supplied" value="{{ req.quantity }}" required></label>
+        <label>Notes<textarea name="handover_notes" rows="2" placeholder="Who received it, where, any shortfall"></textarea></label>
+        <label>Proof <span class="optional">Optional photo or signed slip</span><input class="upload-input" type="file" name="proof" accept=".pdf,.jpg,.jpeg,.png"></label>
+        <div class="button-row"><button class="primary wide" type="submit">{{ icon('check') }} Record handover</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if R == 'resident' and S == M.ST_COMPLETED and not req.received_ack_at %}{% set shown.any = True %}
+    <section class="panel action-card">
+      <h3>Did you receive the items?</h3><p>{{ req.quantity_supplied }} of {{ req.quantity }} {{ req.unit }} were recorded as handed over.</p>
+      <form method="post" action="{{ act }}acknowledge">{{ csrf() }}<button class="primary wide" type="submit">{{ icon('check') }} Yes, I received them</button></form>
+      <p class="field-hint mt-2">If something is wrong, contact the barangay hall.</p>
+    </section>
+    {% endif %}
+
+    {% if not shown.any %}
+    <section class="panel action-card">
+      <h3>Status</h3>
+      <div class="waiting-note">{{ icon('history') }}<span>{{ who_has_it.get(S, req.status_label) }}</span></div>
+    </section>
+    {% endif %}
+
+    {# ---------------------------------------------------------------- score #}
+    {% if staff and (req.score_total is not none or S == M.ST_EVALUATION) %}
+    <section class="panel score-panel">
+      <div class="panel-heading">
+        <div><span class="eyebrow">Advisory only</span><h2>Priority score</h2><p>{% if req.scored_at %}Calculated {{ req.scored_at|dt }}{% else %}Preview. Final score is taken when the secretary forwards the request.{% endif %}</p></div>
+        <div class="score-ring"><strong>{{ req.score_total if req.score_total is not none else (score.values()|map(attribute=0)|sum) }}</strong><small>/ 100</small></div>
+      </div>
+      <div class="factor-list">
+        {% for key, label in [('urgency', 'Urgency'), ('vulnerability', 'Vulnerability'), ('severity', 'Severity of need'), ('waiting', 'Waiting time')] %}
+          {% set pts, mx, note = score[key] %}
+          <div><div class="factor-head"><span><b>{{ label }}</b><small>{{ note }}</small></span><strong>{{ pts or 0 }}<small>/{{ mx }}</small></strong></div>
+            <div class="bc-progress"><i style="width: {{ ((pts or 0) / mx * 100)|round }}%"></i></div></div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if req.is_open and (R in ['kagawad', 'secretary', 'treasurer'] or (R == 'resident' and req.resident_id == current_user.id)) %}
+    <section class="panel action-card">
+      <h3>Add a document</h3>
+      <form method="post" action="{{ act }}upload" enctype="multipart/form-data">{{ csrf() }}
+        <select name="kind"><option value="supporting">Supporting document</option><option value="purok_clearance">Purok clearance</option></select>
+        <input class="upload-input" type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" required>
+        <div class="button-row"><button class="secondary wide" type="submit">{{ icon('upload') }} Upload</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if S in [M.ST_SUBMITTED, M.ST_INTAKE, M.ST_EVALUATION] and ((R == 'resident' and req.resident_id == current_user.id) or R in ['kagawad', 'secretary']) %}
+    <section class="panel action-card">
+      <details><summary class="link-button">Withdraw this request</summary>
+        <form method="post" action="{{ act }}cancel" class="mt-2">{{ csrf() }}
+          <label>Reason <span class="required-mark">*</span><textarea name="reason" rows="2" required></textarea></label>
+          <div class="button-row"><button class="danger wide" type="submit">Withdraw request</button></div>
+        </form></details>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

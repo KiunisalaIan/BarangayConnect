@@ -1,0 +1,58 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, page_header, csrf %}
+{% block title %}Match {{ req.ref }}{% endblock %}
+{% block content %}
+{{ page_header("Review assistance request", "Confirm whether your organization can donate this item.", "Proposed match") }}
+<div class="response-layout">
+  <section class="panel response-main">
+    <div class="request-title"><div><span class="eyebrow">{{ req.ref }}{% if match.match_score %} · {{ match.match_score }}% match{% endif %}</span>
+      <h2>{{ req.item_name }}</h2><p>Approved by {{ barangay_name }}</p></div>{{ badge('Approved request', 'green') }}</div>
+    <div class="response-summary">
+      <div><small>Item needed</small><b>{{ req.item_name }}</b></div>
+      <div><small>Quantity</small><b>{{ match.quantity }} {{ req.unit }}</b></div>
+      <div><small>Category</small><b>{{ req.category_label }}</b></div>
+      <div><small>Service area</small><b>Purok {{ req.purok }}, Gusa</b></div>
+    </div>
+    {% if reveal %}
+    <div class="privacy-note">{{ icon('user') }}<p><b>Recipient:</b> {{ req.resident.full_name }} · {{ req.resident.mobile or 'no mobile on file' }}. Coordinate the handover with the barangay office.</p></div>
+    {% else %}
+    <div class="privacy-note">{{ icon('shield') }}<p>The resident’s identity and personal details stay private unless you accept.</p></div>
+    {% endif %}
+    <h3>Your matching resource</h3>
+    <div class="matched-resource">
+      <span class="resource-icon r0">{{ icon('resource') }}</span>
+      <div><b>{{ match.resource.name }}</b><small>{{ match.resource.category_label }} · Updated {{ match.resource.updated_at|d }}</small></div>
+      <span><strong>{{ match.resource.quantity_available }}</strong><small>{{ match.resource.unit }} available</small></span>
+    </div>
+  </section>
+  <aside class="panel decision-card">
+    {% if match.status == 'proposed' %}
+      <span class="aside-icon">{{ icon('match') }}</span>
+      <h2>Can you donate this?</h2>
+      <p>Accepting tells the barangay you will give {{ match.quantity }} {{ req.unit }}. You can decline with no obligation.</p>
+      <form method="post" action="{{ url_for('resources.respond', mid=match.id) }}">{{ csrf() }}
+        <label>Message to barangay <span class="optional">Optional</span><textarea name="note" rows="3" placeholder="Delivery or pickup notes…"></textarea></label>
+        <button class="primary wide mt-3" name="answer" value="accept" type="submit">{{ icon('check') }} Accept</button>
+        <button class="secondary wide mt-2" name="answer" value="decline" type="submit">Decline</button>
+      </form>
+    {% elif match.status == 'accepted' %}
+      <span class="success-icon">{{ icon('check', 28) }}</span>
+      <h2>You accepted</h2>
+      <p>Coordinate with the barangay. Record the handover here once the resident has the items, or barangay staff will record it.</p>
+      <form method="post" action="{{ url_for('resources.provider_handover', mid=match.id) }}" enctype="multipart/form-data" class="text-start">{{ csrf() }}
+        <label>Amount handed over<input type="number" min="0" max="{{ req.quantity }}" name="quantity_supplied" value="{{ match.quantity }}" required></label>
+        <label class="mt-2">Notes<textarea name="handover_notes" rows="2"></textarea></label>
+        <label class="mt-2">Proof <span class="optional">Optional</span><input class="upload-input" type="file" name="proof" accept=".pdf,.jpg,.jpeg,.png"></label>
+        <button class="primary wide mt-3" type="submit">Confirm handover</button>
+      </form>
+    {% elif match.status == 'handed_over' %}
+      <span class="success-icon">{{ icon('check', 28) }}</span>
+      <h2>Donation completed</h2>
+      <p>Thank you. The barangay and resident have been notified, and this donation is on record.</p>
+      {{ badge('Completed ' ~ (req.handed_over_at|d), 'green') }}
+    {% else %}
+      <h2>{{ match.status|capitalize }}</h2><p>This match is closed.</p>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

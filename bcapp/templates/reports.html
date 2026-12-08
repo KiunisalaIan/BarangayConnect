@@ -1,0 +1,44 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, stat, page_header %}
+{% block title %}Reports & audit{% endblock %}
+{% block content %}
+{% call page_header("Reports and audit log", "Assistance outcomes and every recorded action.", "Reporting & accountability") %}
+  <a class="secondary" href="{{ url_for('reports.export') }}">{{ icon('report') }} Export requests (CSV)</a>
+{% endcall %}
+<div class="stats-grid four">
+  {{ stat("Total requests", total, "All time", "file", "blue") }}
+  {{ stat("Approved", approved, ((approved / total * 100)|round|int ~ "% of all") if total else "–", "shield", "green") }}
+  {{ stat("Donor matches accepted", accepted_matches, "Path B", "match", "violet") }}
+  {{ stat("Completed", completed, ((completed / approved * 100)|round|int ~ "% of approved") if approved else "–", "check", "green") }}
+</div>
+<div class="report-grid">
+  <section class="panel chart-panel">
+    <div class="panel-heading"><div><h2>Requests by category</h2><p>All time</p></div>{{ badge(total ~ ' total') }}</div>
+    <div class="bar-chart">
+      {% for key, (label, _) in M.CATEGORIES.items() %}{% set n = by_category.get(key, 0) %}{% set pct = ((n / total * 100)|round|int) if total else 0 %}
+        <div><span>{{ label }}</span><div><i class="bar-{{ loop.index0 }}" style="width: {{ pct }}%"></i></div><b>{{ n }} <small>{{ pct }}%</small></b></div>
+      {% endfor %}
+    </div>
+    <div class="panel-heading"><div><h2>By status</h2></div></div>
+    <div class="section-pad pt-0">{% for key, (label, tone) in M.STATUS_LABELS.items() %}{% if by_status.get(key) %}{{ badge(label ~ ': ' ~ by_status[key], tone) }} {% endif %}{% endfor %}</div>
+  </section>
+  <section class="panel participation">
+    <div class="panel-heading"><div><h2>Donor participation</h2><p>Accepted matches</p></div></div>
+    {% for p, n in providers %}<div><span>{{ loop.index }}</span><b>{{ p.full_name }}</b><small>{{ n }} match{{ 'es' if n != 1 }}</small></div>
+    {% else %}<div class="empty"><p>No accepted matches yet.</p></div>{% endfor %}
+  </section>
+</div>
+<section class="panel">
+  <div class="panel-heading"><div><h2>Audit log</h2><p>Append-only record; entries cannot be edited or deleted. Latest 200 shown.</p></div>
+    <form class="mini-search" method="get">{{ icon('search') }}<input name="q" value="{{ term }}" placeholder="Search audit logs"></form></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Actor</th><th>Action</th><th>Record</th><th>Time</th><th>Details</th></tr></thead>
+    <tbody>{% for h in logs %}
+      <tr><td><b>{{ h.actor_name }}</b><br><small class="muted">{{ M.ROLE_LABELS.get(h.actor_role, h.actor_role or '') }}</small></td>
+        <td>{{ badge(h.action, 'green' if 'ccept' in h.action or 'approved' in h.action or 'handover' in h.action else ('red' if 'eject' in h.action or 'declin' in h.action else 'blue')) }}</td>
+        <td>{% if h.entity_type == 'request' %}<a href="{{ url_for('requests.detail', ref=h.entity_ref) }}">{{ h.entity_ref }}</a>{% else %}{{ h.entity_ref or '' }}{% endif %}</td>
+        <td>{{ h.created_at|dt }}</td><td>{{ h.details }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endblock %}

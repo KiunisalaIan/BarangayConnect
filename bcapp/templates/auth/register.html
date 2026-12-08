@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import icon, logo, flashes, csrf, purok_select %}
+{% block title %}Create an account{% endblock %}
+{% block body %}
+<main class="register-page">
+  <header class="simple-header">{{ logo() }}<a class="secondary" href="{{ url_for('auth.login') }}">Back to sign in</a></header>
+  <div class="register-shell">
+    <div class="register-intro">
+      <span class="eyebrow">Join BarangayConnect</span>
+      <h1>Create your account</h1>
+      <p>Register as a {{ barangay_name }} resident who needs items, or as an organization that can donate them.</p>
+    </div>
+    <div class="type-cards">
+      <a href="{{ url_for('auth.register', type='resident') }}" class="{{ 'selected' if kind == 'resident' }}"><span>{{ icon('user') }}</span><b>Resident</b><small>Request donated items</small></a>
+      <a href="{{ url_for('auth.register', type='provider') }}" class="{{ 'selected' if kind == 'provider' }}"><span>{{ icon('resource') }}</span><b>Donor organization</b><small>Offer health, school or relief items</small></a>
+    </div>
+    {{ flashes() }}
+    <form class="form-card" method="post" enctype="multipart/form-data">
+      {{ csrf() }}<input type="hidden" name="type" value="{{ kind }}">
+      <div class="section-heading"><span>01</span><div><h3>{{ 'Personal information' if kind == 'resident' else 'Organization information' }}</h3><p>Tell us who you are.</p></div></div>
+      <div class="form-grid">
+        <label>{{ 'Full name' if kind == 'resident' else 'Organization name' }} <span class="required-mark">*</span>
+          <input name="full_name" value="{{ form.get('full_name', '') }}" placeholder="{{ 'Juan Dela Cruz' if kind == 'resident' else 'Organization name' }}" required></label>
+        {% if kind == 'resident' %}
+          <label>Purok <span class="required-mark">*</span>{{ purok_select(selected=form.get('purok')) }}</label>
+        {% else %}
+          <label>Organization type <span class="required-mark">*</span>
+            <select name="org_type" required>{% for t in ['Nonprofit organization', 'Business', 'Civic or church group', 'School', 'Government office'] %}<option {{ 'selected' if form.get('org_type') == t }}>{{ t }}</option>{% endfor %}</select></label>
+          <label>Contact person <span class="required-mark">*</span><input name="contact_person" value="{{ form.get('contact_person', '') }}" required></label>
+          <label>Puroks you can serve<input name="coverage" value="{{ form.get('coverage', 'All puroks') }}" placeholder="All puroks, or e.g. Puroks 1-10"></label>
+        {% endif %}
+        <label>Mobile number <span class="required-mark">*</span><input name="mobile" value="{{ form.get('mobile', '') }}" placeholder="09XX XXX XXXX" required></label>
+        <label class="span-2">Complete address <span class="required-mark">*</span><input name="address" value="{{ form.get('address', '') }}" placeholder="House no., street, purok, Gusa, Cagayan de Oro" required></label>
+      </div>
+      <div class="section-heading divided"><span>02</span><div><h3>Account &amp; verification</h3><p>The barangay checks your document before activating the account.</p></div></div>
+      <div class="form-grid">
+        <label>Email address <span class="required-mark">*</span><input type="email" name="email" value="{{ form.get('email', '') }}" placeholder="name@email.com" required></label>
+        <label>Create password <span class="required-mark">*</span><input type="password" name="password" minlength="8" placeholder="At least 8 characters" required></label>
+        <label>Confirm password <span class="required-mark">*</span><input type="password" name="password2" minlength="8" required></label>
+        <label>Verification document <span class="required-mark">*</span>
+          <input class="upload-input" type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" required>
+          <small class="field-hint">{{ 'Government ID or proof of residence in Gusa' if kind == 'resident' else 'SEC/DTI registration or accreditation' }} · PDF, JPG or PNG up to 4 MB</small></label>
+      </div>
+      <label class="check consent"><input type="checkbox" name="consent" required> I confirm the information is true and agree to the privacy policy.</label>
+      <button class="primary" type="submit">Submit registration {{ icon('arrow') }}</button>
+    </form>
+  </div>
+</main>
+{% endblock %}

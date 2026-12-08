@@ -1,0 +1,30 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, stat, page_header, request_rows %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+{% call page_header("Good day, " ~ current_user.first_name, "Here’s what’s happening with your assistance requests.", now_local.strftime('%A, %B %d')) %}
+  {% if current_user.status == 'verified' %}<a class="primary" href="{{ url_for('requests.new') }}">{{ icon('plus') }} New request</a>{% endif %}
+{% endcall %}
+{% if current_user.status == 'verified' %}
+<section class="verification-banner"><span>{{ icon('shield', 24) }}</span><div><b>Your resident account is verified</b><p>Account ID {{ current_user.account_id }} · Purok {{ current_user.purok }}</p></div>{{ badge('Verified', 'green') }}</section>
+{% elif current_user.status == 'pending' %}
+<section class="verification-banner contributer"><span>{{ icon('shield', 24) }}</span><div><b>Your account is waiting for verification</b><p>The barangay secretary will check your document. You can file requests once verified, or visit the barangay hall and staff can file for you.</p></div>{{ badge('Pending', 'amber') }}</section>
+{% else %}
+<section class="verification-banner"><span>{{ icon('shield', 24) }}</span><div><b>Your account could not be verified</b><p>Please visit the barangay hall to update your details.</p></div>{{ badge('Not verified', 'red') }}</section>
+{% endif %}
+<div class="stats-grid">
+  {{ stat("Active requests", stats.active, "Being reviewed or prepared", "file", "blue") }}
+  {{ stat("Approved", stats.approved, "Across all requests", "match", "violet") }}
+  {{ stat("Completed", stats.completed, "Items received", "check", "green") }}
+</div>
+<section class="panel">
+  <div class="panel-heading"><div><h2>Recent requests</h2><p>Track your latest requests for assistance.</p></div>
+    <a class="link-button" href="{{ url_for('requests.index') }}">View all {{ icon('arrow') }}</a></div>
+  {% if requests %}{{ request_rows(requests, show_resident=False) }}
+  {% else %}<div class="empty"><h3>No requests yet</h3><p>When you file a request, you can follow every step here.</p></div>{% endif %}
+</section>
+<section class="info-strip">
+  <span>{{ icon('heart') }}</span>
+  <div><b>How your request moves</b><p>Purok clearance and a kagawad interview, then secretary evaluation, then the captain’s decision. Approved items come from barangay stock or a verified donor. Scores and donor suggestions only help staff; officials make every decision.</p></div>
+</section>
+{% endblock %}

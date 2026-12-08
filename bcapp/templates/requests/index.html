@@ -1,0 +1,23 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, page_header, request_rows %}
+{% block title %}Requests{% endblock %}
+{% set mine = current_user.role == 'resident' %}
+{% block content %}
+{% call page_header("My requests" if mine else "All requests", "Follow each request through review and fulfillment." if mine else "Search and filter every request on record.", "Requests") %}
+  {% if current_user.role in ['resident', 'kagawad', 'secretary'] and (not mine or current_user.status == 'verified') %}<a class="primary" href="{{ url_for('requests.new') }}">{{ icon('plus') }} New request</a>{% endif %}
+  {% if current_user.role in ['secretary', 'captain', 'treasurer', 'admin'] %}<a class="secondary" href="{{ url_for('reports.export') }}">{{ icon('report') }} Export CSV</a>{% endif %}
+{% endcall %}
+<form class="filter-bar" method="get">
+  <label>Status<select name="status"><option value="">All statuses</option><option value="open" {{ 'selected' if status == 'open' }}>Open (not finished)</option>
+    {% for key, (label, _) in M.STATUS_LABELS.items() %}<option value="{{ key }}" {{ 'selected' if status == key }}>{{ label }}</option>{% endfor %}</select></label>
+  <label>Category<select name="category"><option value="">All categories</option>
+    {% for key, (label, _) in M.CATEGORIES.items() %}<option value="{{ key }}" {{ 'selected' if category == key }}>{{ label }}</option>{% endfor %}</select></label>
+  {% if not mine %}<label>Search<input name="q" value="{{ term }}" placeholder="Reference, item or resident"></label>{% endif %}
+  <button class="primary" type="submit">Apply filters</button>
+</form>
+<section class="panel">
+  <div class="panel-heading"><div><h2>{{ rows|length }} request{{ 's' if rows|length != 1 }}</h2><p>Newest first.</p></div></div>
+  {% if rows %}{{ request_rows(rows, show_resident=not mine, show_score=not mine) }}
+  {% else %}<div class="empty"><h3>No requests found</h3><p>Try a different filter.</p></div>{% endif %}
+</section>
+{% endblock %}

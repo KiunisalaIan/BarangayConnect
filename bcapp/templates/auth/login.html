@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import icon, logo, flashes, csrf %}
+{% block title %}Sign in{% endblock %}
+{% block body %}
+<main class="auth-page">
+  <section class="auth-story">
+    {{ logo(light=True) }}
+    <div class="story-copy">
+      <span class="eyebrow light">{{ barangay_name }} · donated items assistance</span>
+      <h1>Help reaches the right people, with people still in the loop.</h1>
+      <p>One trusted space for residents, barangay officials, and verified donors to coordinate health supplies, school items, and relief goods.</p>
+      <div class="story-flow">
+        {% for item in ['Request', 'Review', 'Approve', 'Hand over'] %}
+          <div class="flow-item"><span>{{ loop.index }}</span><b>{{ item }}</b></div>
+        {% endfor %}
+      </div>
+    </div>
+    <p class="story-note">{{ icon('shield', 17) }} Every request is reviewed and decided by authorized barangay officials.</p>
+  </section>
+  <section class="auth-panel">
+    <form class="auth-box" method="post">
+      {{ csrf() }}
+      <div class="mobile-logo">{{ logo() }}</div>
+      <span class="eyebrow">Welcome back</span>
+      <h2>Sign in to your account</h2>
+      <p class="muted">One login for every account. Your ID opens the right workspace.</p>
+      {{ flashes() }}
+      <label>Account ID or email
+        <input id="account" name="account" value="{{ request.form.get('account', '') }}" placeholder="e.g. RES-2026-0001" required autofocus>
+        <small class="field-hint">Use the ID issued when your account was verified.</small>
+      </label>
+      <label>Password
+        <div class="input-wrap">
+          <input id="password" type="password" name="password" required>
+          <button class="text-button" type="button" data-toggle-password="password">Show</button>
+        </div>
+      </label>
+      <div class="form-row">
+        <label class="check"><input type="checkbox" name="remember"> Keep me signed in</label>
+        <span class="muted small">Forgot it? Ask the barangay office.</span>
+      </div>
+      <button class="primary wide" type="submit">Sign in {{ icon('arrow') }}</button>
+      {% if demo_accounts %}
+      <div class="demo-access">
+        <span>Demo accounts · password demo1234</span>
+        <div>
+          {% for label, aid in demo_accounts %}
+            <button type="button" data-fill-account="{{ aid }}"><b>{{ label }}</b><small>{{ aid }}</small></button>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      <p class="auth-footer">New to BarangayConnect? <a class="link-button" href="{{ url_for('auth.register') }}">Create an account</a></p>
+    </form>
+  </section>
+</main>
+{% endblock %}

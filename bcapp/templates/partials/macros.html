@@ -1,0 +1,74 @@
+{# Icons copied from the Figma prototype (24px stroke icons). #}
+{% macro icon(name, size=18) -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == 'home' %}<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5M9 21v-7h6v7"/>
+{%- elif name == 'plus' %}<path d="M12 5v14M5 12h14"/>
+{%- elif name == 'file' %}<path d="M6 2h9l4 4v16H6z"/><path d="M14 2v5h5M9 12h6M9 16h6"/>
+{%- elif name == 'bell' %}<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>
+{%- elif name == 'user' %}<circle cx="12" cy="8" r="4"/><path d="M4 22a8 8 0 0 1 16 0"/>
+{%- elif name == 'shield' %}<path d="M12 22s8-3.5 8-10V5l-8-3-8 3v7c0 6.5 8 10 8 10Z"/><path d="m9 12 2 2 4-5"/>
+{%- elif name == 'queue' %}<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r=".5"/><circle cx="3.5" cy="12" r=".5"/><circle cx="3.5" cy="18" r=".5"/>
+{%- elif name == 'match' %}<path d="M8 7h11l-3-3M16 20l3-3H8M5 4v16"/>
+{%- elif name == 'report' %}<path d="M4 21V10M10 21V3M16 21v-7M22 21H2"/>
+{%- elif name == 'history' %}<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v6l4 2"/>
+{%- elif name == 'resource' %}<path d="M4 8h16v13H4zM8 8V5a4 4 0 0 1 8 0v3M8 13h8"/>
+{%- elif name == 'check' %}<path d="m5 12 4 4L19 6"/>
+{%- elif name == 'arrow' %}<path d="M5 12h14M14 7l5 5-5 5"/>
+{%- elif name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
+{%- elif name == 'upload' %}<path d="M12 16V3M7 8l5-5 5 5M4 15v6h16v-6"/>
+{%- elif name == 'heart' %}<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.7-7.5a5.5 5.5 0 0 0 1.1-8.9Z"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+{% macro badge(text, tone='neutral') -%}<span class="bc-badge {{ tone }}"><i></i>{{ text }}</span>{%- endmacro %}
+
+{% macro status(req) -%}{{ badge(req.status_label, req.status_tone) }}{%- endmacro %}
+
+{% macro logo(light=False) -%}
+<div class="logo {{ 'light' if light }}"><span class="logo-mark">{{ icon('heart', 20) }}</span><span><b>Barangay</b>Connect</span></div>
+{%- endmacro %}
+
+{% macro page_header(title, description, eyebrow=None) -%}
+<div class="page-header">
+  <div>{% if eyebrow %}<span class="eyebrow">{{ eyebrow }}</span>{% endif %}<h1>{{ title }}</h1><p>{{ description }}</p></div>
+  {% if caller %}<div class="actions">{{ caller() }}</div>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro stat(label, value, detail, ic, tone='') -%}
+<div class="stat-card"><span class="stat-icon {{ tone }}">{{ icon(ic) }}</span><div><p>{{ label }}</p><strong>{{ value }}</strong><small>{{ detail }}</small></div></div>
+{%- endmacro %}
+
+{% macro flashes() -%}
+{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}
+<div class="flash-stack" role="status">{% for cat, msg in messages %}<div class="flash {{ cat if cat in ['success','danger','warning','info'] else 'info' }}">{{ msg }}</div>{% endfor %}</div>
+{% endif %}{% endwith %}
+{%- endmacro %}
+
+{% macro csrf() -%}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{%- endmacro %}
+
+{% macro purok_select(name='purok', selected=None, required=True) -%}
+<select name="{{ name }}" {{ 'required' if required }}>
+  <option value="">Select purok</option>
+  {% for n in range(1, 22) %}<option value="{{ n }}" {{ 'selected' if selected|string == n|string }}>Purok {{ n }}</option>{% endfor %}
+</select>
+{%- endmacro %}
+
+{% macro request_rows(rows, show_resident=True, show_score=False) -%}
+<div class="table-wrap"><table>
+  <thead><tr>{% if show_resident %}<th>Resident / Request</th>{% else %}<th>Request</th>{% endif %}<th>Item</th><th>Category</th><th>Filed</th><th>Status</th>{% if show_score %}<th>Priority</th>{% endif %}<th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td>{% if show_resident %}<div class="person-cell"><span>{{ r.resident.initials }}</span><div><b>{{ r.resident.full_name }}</b><small>{{ r.ref }} · Purok {{ r.purok }}</small></div></div>{% else %}<b>{{ r.ref }}</b>{% endif %}</td>
+      <td>{{ r.item_name }} <small class="muted">×{{ r.quantity }}</small>{% if r.duplicate_of_id %} {{ badge('Possible duplicate', 'amber') }}{% endif %}</td>
+      <td>{{ r.category_label }}</td>
+      <td>{{ r.created_at|d }}</td>
+      <td>{{ status(r) }}</td>
+      {% if show_score %}<td>{% if r.score_total is not none %}<strong class="score">{{ r.score_total }}</strong>{% else %}<span class="muted">–</span>{% endif %}</td>{% endif %}
+      <td><a class="table-action" href="{{ url_for('requests.detail', ref=r.ref) }}">Open {{ icon('arrow', 15) }}</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{%- endmacro %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import logo %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<main class="center-page"><div class="success-card">
+  <div class="error-page m-0"><div class="code">{{ code }}</div></div>
+  <h2>{{ title }}</h2><p>{{ message }}</p>
+  <a class="primary wide mt-4" href="{{ url_for('main.home') }}">Go to my dashboard</a>
+</div></main>
+{% endblock %}

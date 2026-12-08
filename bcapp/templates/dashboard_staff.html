@@ -1,0 +1,34 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, stat, page_header, request_rows %}
+{% block title %}Work queue{% endblock %}
+{% set R = current_user.role %}
+{% set intro = {
+  'kagawad': ("Intake queue", "Take new requests, check purok clearance, and record the interview."),
+  'secretary': ("Evaluation & coordination", "Evaluate requests, propose donor matches, and record handovers."),
+  'captain': ("Requests awaiting your decision", "Approve, reject, or return each request. A reason is required."),
+  'treasurer': ("Stock checks & releases", "Check barangay stock for approved requests and schedule releases."),
+}[R] %}
+{% block content %}
+{% call page_header(intro[0], intro[1], barangay_name) %}
+  {% if R in ['kagawad', 'secretary'] %}<a class="primary" href="{{ url_for('requests.new') }}">{{ icon('plus') }} File for a resident</a>{% endif %}
+  {% if R == 'treasurer' %}<a class="secondary" href="{{ url_for('resources.index') }}">{{ icon('resource') }} Barangay stock</a>{% endif %}
+{% endcall %}
+<div class="stats-grid four">
+  {{ stat("New, needs intake", counts.get(M.ST_SUBMITTED, 0) + counts.get(M.ST_INTAKE, 0), "Waiting on a kagawad", "file", "amber") }}
+  {{ stat("In evaluation", counts.get(M.ST_EVALUATION, 0), "With the secretary", "shield", "blue") }}
+  {{ stat("Awaiting captain", counts.get(M.ST_DECISION, 0), "Decision needed", "queue", "violet") }}
+  {{ stat("Being fulfilled", counts.get(M.ST_STOCK_CHECK, 0) + counts.get(M.ST_SCHEDULED, 0) + counts.get(M.ST_MATCHING, 0) + counts.get(M.ST_MATCH_PROPOSED, 0) + counts.get(M.ST_MATCH_ACCEPTED, 0), "Stock or donor in progress", "match", "green") }}
+</div>
+{% if R == 'secretary' and pending_accounts %}
+<section class="human-banner">{{ icon('shield') }}<div><b>{{ pending_accounts }} account{{ 's' if pending_accounts != 1 }} waiting for verification</b><p><a href="{{ url_for('admin.verification') }}">Review residents and donors</a></p></div></section>
+{% endif %}
+{% if R == 'captain' %}
+<section class="human-banner">{{ icon('shield') }}<div><b>Scores are advisory</b><p>The priority score orders this list to help you. It never approves or rejects a request.</p></div></section>
+{% endif %}
+<section class="panel">
+  <div class="panel-heading"><div><h2>Waiting on you</h2><p>{{ queue|length }} request{{ 's' if queue|length != 1 }}{{ ', highest priority first' if R != 'kagawad' else ', oldest first' }}.</p></div>
+    <a class="link-button" href="{{ url_for('requests.index', status='open') }}">All open requests {{ icon('arrow') }}</a></div>
+  {% if queue %}{{ request_rows(queue, show_score=(R != 'kagawad')) }}
+  {% else %}<div class="empty"><h3>You’re all caught up</h3><p>Nothing is waiting on your role right now.</p></div>{% endif %}
+</section>
+{% endblock %}

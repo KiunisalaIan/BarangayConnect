@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import icon %}
+{% block title %}Registration received{% endblock %}
+{% block body %}
+<main class="center-page"><div class="success-card">
+  <span class="success-icon">{{ icon('check', 28) }}</span>
+  <span class="eyebrow">Application received</span>
+  <h2>Your account is pending verification</h2>
+  <p>The barangay will review your information and document. You can sign in now and will see a notification when your account is verified.</p>
+  <div class="reference"><span>Your account ID</span><b>{{ user.account_id }}</b></div>
+  <a class="primary wide" href="{{ url_for('auth.login') }}">Go to sign in</a>
+</div></main>
+{% endblock %}

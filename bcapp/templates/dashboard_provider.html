@@ -1,0 +1,44 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, stat, page_header %}
+{% block title %}Donor dashboard{% endblock %}
+{% block content %}
+{% call page_header("Resource dashboard", "List the items you can donate and respond to proposed matches.", current_user.full_name) %}
+  {% if current_user.status == 'verified' %}<a class="primary" href="{{ url_for('resources.edit') }}">{{ icon('plus') }} Add resource</a>{% endif %}
+{% endcall %}
+{% if current_user.status == 'verified' %}
+<section class="verification-banner contributer"><span>{{ icon('shield', 24) }}</span><div><b>Your organization is verified</b><p>The barangay may propose your listings for approved requests. You decide whether to accept.{% if current_user.is_simulated %} <span class="sim-tag">Simulated test account</span>{% endif %}</p></div>{{ badge('Active donor', 'green') }}</section>
+{% else %}
+<section class="verification-banner contributer"><span>{{ icon('shield', 24) }}</span><div><b>Waiting for verification</b><p>You can list resources once the barangay verifies your organization.</p></div>{{ badge('Pending', 'amber') }}</section>
+{% endif %}
+<div class="stats-grid">
+  {{ stat("Active listings", stats.resources, "Items you can donate", "resource", "blue") }}
+  {{ stat("Matches to answer", stats.pending, "Accept or decline", "match", "violet") }}
+  {{ stat("Donations completed", stats.completed, "Handovers recorded", "check", "green") }}
+</div>
+<div class="contributer-dashboard-grid">
+  <section class="panel">
+    <div class="panel-heading"><div><h2>Your resources</h2><p>Keep quantities current so suggestions are accurate.</p></div><a class="link-button" href="{{ url_for('resources.index') }}">Manage all {{ icon('arrow') }}</a></div>
+    <div class="resource-list">
+      {% for r in resources %}
+        <div>
+          <span class="resource-icon r{{ loop.index0 % 3 }}">{{ icon({'health': 'heart', 'relief': 'shield', 'education': 'file'}[r.category]) }}</span>
+          <div><b>{{ r.name }}</b><small>{{ r.category_label }} · Coverage: {{ r.coverage }}</small></div>
+          <span><strong>{{ r.quantity_available }}</strong><small>{{ r.unit }}</small></span>
+          <a class="secondary" href="{{ url_for('resources.edit', rid=r.id) }}">Edit</a>
+        </div>
+      {% else %}<div class="empty"><p>No listings yet.</p></div>{% endfor %}
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-heading"><div><h2>Proposed matches</h2><p>Requests the barangay thinks you could help with.</p></div></div>
+    <div class="recommend-list">
+      {% for x in matches %}
+        <a href="{{ url_for('resources.match_detail', mid=x.id) }}">
+          <span><b>{{ x.request.item_name }}</b><small>{{ x.request.ref }} · {{ x.quantity }} {{ x.request.unit }} · {{ x.status|capitalize }}</small></span>
+          <span><strong>{{ x.match_score or '–' }}%</strong><small>match</small></span>
+        </a>
+      {% else %}<div class="empty"><p>No proposed matches yet.</p></div>{% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

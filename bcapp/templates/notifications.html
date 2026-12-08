@@ -1,0 +1,32 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, page_header, csrf %}
+{% block title %}Notifications{% endblock %}
+{% block content %}
+{% call page_header("Notifications", "Updates on requests, accounts, and assistance progress.", "Notification center") %}
+  <form method="post" action="{{ url_for('main.read_all') }}">{{ csrf() }}<button class="secondary" type="submit">{{ icon('check') }} Mark all as read</button></form>
+{% endcall %}
+<section class="panel notification-module">
+  <div class="notification-toolbar">
+    <div class="notification-tabs">
+      <a href="{{ url_for('main.notifications') }}" class="{{ 'active' if tab == 'all' }}">All</a>
+      <a href="{{ url_for('main.notifications', tab='unread') }}" class="{{ 'active' if tab == 'unread' }}">Unread <span>{{ unread_notifications }}</span></a>
+    </div>
+    <span class="notification-total">{{ total }} notifications</span>
+  </div>
+  <div class="notification-list">
+    {% for n in items %}
+      <form method="post" action="{{ url_for('main.open_notification', nid=n.id) }}">{{ csrf() }}
+        <button class="notification-item {{ 'unread' if not n.read_at }}" type="submit">
+          <span class="notification-symbol">{{ icon(n.icon or 'bell') }}</span>
+          <span class="notification-copy"><b>{{ n.title }}</b><p>{{ n.message }}</p><small>{{ n.created_at|dt }}</small></span>
+          {% if not n.read_at %}<i class="unread-dot"></i>{% endif %}
+          {{ icon('arrow') }}
+        </button>
+      </form>
+    {% else %}
+      <div class="empty-notifications"><span>{{ icon('bell') }}</span><h3>You’re all caught up</h3><p>There are no {{ 'unread ' if tab == 'unread' }}notifications right now.</p></div>
+    {% endfor %}
+  </div>
+</section>
+<p class="notification-help">Notifications are shown in the app only. Barangay staff may still contact you by text or call.</p>
+{% endblock %}

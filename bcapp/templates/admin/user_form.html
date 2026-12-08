@@ -1,0 +1,19 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import page_header, csrf, purok_select %}
+{% block title %}{{ user.full_name if user else 'New account' }}{% endblock %}
+{% macro v(field, default='') %}{{ form.get(field) if form.get(field) is not none else ((user[field] or '') if user else default) }}{% endmacro %}
+{% block content %}
+{{ page_header(user.full_name if user else "New account", (user.account_id ~ " · created " ~ (user.created_at|d)) if user else "Staff accounts are created verified. The account ID is issued on save.", "System administration") }}
+<form class="form-card" method="post" style="max-width: 760px">{{ csrf() }}
+  <div class="form-grid">
+    <label>Full name <span class="required-mark">*</span><input name="full_name" value="{{ v('full_name') }}" required></label>
+    <label>Email<input type="email" name="email" value="{{ v('email') }}"></label>
+    <label>Role <span class="required-mark">*</span><select name="role">{% for key, label in M.ROLE_LABELS.items() %}<option value="{{ key }}" {{ 'selected' if v('role', 'kagawad') == key }}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Status <span class="required-mark">*</span><select name="status">{% for s in ['verified', 'pending', 'rejected', 'disabled'] %}<option value="{{ s }}" {{ 'selected' if v('status', 'verified') == s }}>{{ s|capitalize }}</option>{% endfor %}</select></label>
+    <label>Mobile<input name="mobile" value="{{ v('mobile') }}"></label>
+    <label>Purok (residents){{ purok_select(selected=v('purok'), required=False) }}</label>
+    <label class="span-2">{{ 'Reset password' if user else 'Starting password' }} {% if not user %}<span class="required-mark">*</span>{% endif %}<input type="password" name="password" minlength="8" {{ 'required' if not user }} placeholder="{{ 'Leave blank to keep the current password' if user else 'At least 8 characters' }}"></label>
+  </div>
+  <div class="form-actions"><a class="secondary" href="{{ url_for('admin.users') }}">Cancel</a><button class="primary" type="submit">Save account</button></div>
+</form>
+{% endblock %}

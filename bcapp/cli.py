@@ -1,0 +1,139 @@
+"""flask --app app init-db | seed-demo"""
+from datetime import date, timedelta
+
+import click
+from sqlalchemy import text
+
+from . import models as m
+from .extensions import db
+from .models import AssistanceRequest as Req
+from .models import Resource, User, utcnow
+from .services import SYSTEM, apply_score, assign_account_id, assign_request_ref, audit, notify, temp_id
+
+DEMO_PASSWORD = "demo1234"
+
+
+def init_schema():
+    db.create_all()
+    if db.engine.dialect.name == "postgresql":
+        with db.engine.begin() as conn:
+            conn.execute(text(m.AUDIT_TRIGGER_SQL))
+
+
+def _user(role, name, **kw):
+    u = User(account_id=temp_id(), role=role, full_name=name, status="verified", verified_at=utcnow(), **kw)
+    u.set_password(DEMO_PASSWORD)
+    db.session.add(u)
+    db.session.flush()
+    assign_account_id(u)
+    return u
+
+
+def seed():
+    """Demo data. Providers and their stock are marked simulated, as the proposal requires."""
+    maria = _user(m.RESIDENT, "Maria Santos", email="maria@example.com", mobile="09170000001", purok=4,
+                  address="Purok 4, Gusa, Cagayan de Oro")
+    _user(m.ADMIN, "Tech Admin", email="admin@example.com")
+    kag = _user(m.KAGAWAD, "Paolo Diaz", email="kagawad@example.com")
+    sec = _user(m.SECRETARY, "Fe Aton", email="secretary@example.com")
+    cap = _user(m.CAPTAIN, "Ramon Abella", email="captain@example.com")
+    tre = _user(m.TREASURER, "Marie Abanes", email="treasurer@example.com")
+    p1 = _user(m.PROVIDER, "Lingap Health Aid (simulated)", email="provider@example.com", org_type="Nonprofit",
+               contact_person="Ana Cruz", coverage="All puroks", is_simulated=True)
+    p2 = _user(m.PROVIDER, "Bayanihan School Drive (simulated)", email="provider2@example.com", org_type="Civic group",
+               contact_person="Leo Tan", coverage="Puroks 1-10", is_simulated=True)
+    jose = _user(m.RESIDENT, "Jose Ramirez", email="jose@example.com", mobile="09170000002", purok=12)
+    liza = _user(m.RESIDENT, "Liza Mendoza", email="liza@example.com", mobile="09170000003", purok=7)
+
+    stock = [
+        Resource(name="Family food pack", category="relief", quantity_available=40, unit="packs"),
+        Resource(name="Blanket", category="relief", quantity_available=25, unit="pcs"),
+        Resource(name="Hygiene kit", category="health", quantity_available=12, unit="kits"),
+        Resource(name="School supply set", category="education", quantity_available=0, unit="sets"),
+    ]
+    listings = [
+        Resource(provider_id=p1.id, name="Wheelchair, standard", category="health", quantity_available=3,
+                 unit="pcs", coverage="All puroks", is_simulated=True),
+        Resource(provider_id=p1.id, name="First-aid kit", category="health", quantity_available=30,
+                 unit="kits", coverage="All puroks", is_simulated=True),
+        Resource(provider_id=p2.id, name="School supply set (grade school)", category="education",
+                 quantity_available=50, unit="sets", coverage="Puroks 1-10", is_simulated=True),
+        Resource(provider_id=p2.id, name="Story books bundle", category="education", quantity_available=20,
+                 unit="bundles", coverage="Puroks 1-10", is_simulated=True),
+    ]
+    db.session.add_all(stock + listings)
+    db.session.flush()
+
+    def mk(resident, days_ago, **kw):
+        r = Req(ref=temp_id(), resident_id=resident.id, purok=resident.purok, **kw)
+        r.created_at = utcnow() - timedelta(days=days_ago)
+        db.session.add(r)
+        db.session.flush()
+        assign_request_ref(r)
+        audit("Submitted request", r, f"{r.category_label}: {r.item_name} x{r.quantity}", actor=resident)
+        return r
+
+    # 1. New, waiting for kagawad
+    mk(maria, 0, category="health", item_name="Wheelchair", quantity=1, unit="pcs", urgency="soon",
+       explanation="My mother had a stroke and can no longer walk to the health station.", purok_clearance_no="P4-2026-118")
+
+    # 2. Evaluated, waiting for captain
+    r2 = mk(jose, 3, category="relief", item_name="Family food pack", quantity=2, unit="packs", urgency="urgent",
+            explanation="House was flooded last week; we lost our food supply.", purok_clearance_no="P12-2026-044")
+    r2.status, r2.kagawad_id, r2.clearance_verified, r2.intake_at = m.ST_EVALUATION, kag.id, True, utcnow() - timedelta(days=2)
+    r2.interview_notes, r2.household_size, r2.vulnerability = "Visited home. Flood damage confirmed.", 6, "senior,child,no_income"
+    audit("Completed intake", r2, "Purok clearance checked", actor=kag)
+    r2.secretary_id, r2.severity, r2.evaluation_notes, r2.evaluated_at = sec.id, "high", "Documents complete.", utcnow() - timedelta(days=1)
+    apply_score(r2)
+    r2.status = m.ST_DECISION
+    audit("Evaluated request", r2, "Complete. Severity high.", actor=sec)
+    audit("Calculated advisory score", r2, f"Priority score {r2.score_total}/100", actor=SYSTEM)
+
+    # 3. Approved for an outside provider, needs a match
+    r3 = mk(liza, 6, category="education", item_name="School supply set", quantity=2, unit="sets", urgency="soon",
+            explanation="Two children starting the new quarter without notebooks and pencils.", purok_clearance_no="P7-2026-310")
+    r3.kagawad_id, r3.clearance_verified, r3.intake_at, r3.vulnerability = kag.id, True, utcnow() - timedelta(days=5), "solo_parent"
+    r3.interview_notes = "Solo parent, two kids in grade 3 and 5."
+    r3.secretary_id, r3.severity, r3.evaluation_notes, r3.evaluated_at = sec.id, "moderate", "OK.", utcnow() - timedelta(days=4)
+    apply_score(r3)
+    r3.decision, r3.decision_reason, r3.decided_by_id, r3.decided_at = "approved", "Eligible; barangay stock is empty.", cap.id, utcnow() - timedelta(days=3)
+    r3.fulfillment_path, r3.status = m.PATH_PROVIDER, m.ST_MATCHING
+    audit("Captain approved", r3, "Eligible; barangay stock is empty. · Path: provider", actor=cap)
+
+    # 4. Completed from barangay stock
+    r4 = mk(maria, 20, category="relief", item_name="Blanket", quantity=2, unit="pcs", urgency="urgent",
+            explanation="Evacuated during heavy rain.", purok_clearance_no="P4-2026-090")
+    r4.kagawad_id, r4.clearance_verified, r4.intake_at = kag.id, True, utcnow() - timedelta(days=19)
+    r4.secretary_id, r4.severity, r4.evaluated_at = sec.id, "high", utcnow() - timedelta(days=18)
+    apply_score(r4)
+    r4.decision, r4.decision_reason, r4.decided_by_id, r4.decided_at = "approved", "Eligible relief need.", cap.id, utcnow() - timedelta(days=17)
+    r4.fulfillment_path, r4.stock_resource_id, r4.stock_available = m.PATH_BARANGAY, stock[1].id, True
+    r4.release_date = date.today() - timedelta(days=16)
+    r4.quantity_supplied, r4.handed_over_by_id, r4.handed_over_at = 2, tre.id, utcnow() - timedelta(days=16)
+    r4.status = m.ST_COMPLETED
+    audit("Recorded handover", r4, "2 of 2 pcs supplied", actor=tre)
+    notify(maria, "Assistance handed over", f"{r4.ref}: 2 of 2 pcs recorded as handed over.", f"/requests/{r4.ref}", "check")
+    db.session.commit()
+
+
+def register(app):
+    @app.cli.command("init-db")
+    def init_db_cmd():
+        """Create tables and the append-only audit trigger."""
+        init_schema()
+        click.echo("Database ready.")
+
+    @app.cli.command("seed-demo")
+    @click.option("--reset", is_flag=True, help="Drop all tables first (destroys data).")
+    def seed_cmd(reset):
+        """Load demo accounts (password demo1234) and sample requests."""
+        if reset:
+            db.drop_all()
+        init_schema()
+        if User.query.first():
+            click.echo("Database already has users; use --reset to start over.")
+            return
+        seed()
+        for u in User.query.order_by(User.id):
+            click.echo(f"{u.account_id:16} {u.role:10} {u.full_name}")
+        click.echo(f"Password for every demo account: {DEMO_PASSWORD}")

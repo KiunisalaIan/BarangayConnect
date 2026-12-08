@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import icon, logo, flashes %}
+{% block body %}
+<div class="app-shell">
+  <aside>
+    {{ logo(light=True) }}
+    <p class="portal-label">{{ portal_label }}</p>
+    <nav class="side-nav">
+      {% for label, ic, endpoint, kw in nav_items %}
+        <a href="{{ url_for(endpoint, **kw) }}" class="{{ 'active' if request.endpoint == endpoint }}">
+          {{ icon(ic) }}<span>{{ label }}</span>
+          {% if endpoint == 'main.notifications' and unread_notifications %}<i class="nav-dot">{{ unread_notifications }}</i>{% endif %}
+        </a>
+      {% endfor %}
+    </nav>
+    <div class="side-help">
+      {{ icon('heart') }}
+      <b>Need help?</b>
+      <p>Visit or call the {{ barangay_name }} hall. Staff can file a request for you.</p>
+    </div>
+    <form method="post" action="{{ url_for('auth.logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="side-profile" type="submit" title="Sign out">
+        <span class="avatar">{{ current_user.initials }}</span>
+        <span><b>{{ current_user.full_name }}</b><small>{{ current_user.role_label }} · Sign out</small></span>
+        {{ icon('arrow') }}
+      </button>
+    </form>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-logo">{{ logo() }}</div>
+      {% if current_user.role not in ['resident', 'provider'] %}
+      <form class="search" method="get" action="{{ url_for('requests.index') }}">
+        {{ icon('search') }}<input name="q" placeholder="Search requests, residents, references…" value="{{ request.args.get('q', '') }}">
+      </form>
+      {% endif %}
+      <a class="icon-button {{ 'active' if request.endpoint == 'main.notifications' }}" href="{{ url_for('main.notifications') }}" aria-label="Notifications">
+        {{ icon('bell') }}{% if unread_notifications %}<i></i>{% endif %}
+      </a>
+      <span class="top-avatar" title="{{ current_user.full_name }} · {{ current_user.account_id }}">{{ current_user.initials }}</span>
+    </header>
+    <div class="page">
+      {{ flashes() }}
+      {% block content %}{% endblock %}
+    </div>
+  </div>
+</div>
+{% endblock %}

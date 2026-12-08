@@ -1,0 +1,22 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, page_header %}
+{% block title %}Resources{% endblock %}
+{% set mine = current_user.role == 'provider' %}
+{% block content %}
+{% call page_header("My resources" if mine else "Barangay stock", "Items you can donate. Keep quantities current so suggestions are accurate." if mine else "Barangay-managed items released after the captain approves (Path A).", "Resource registry") %}
+  <a class="primary" href="{{ url_for('resources.edit') }}">{{ icon('plus') }} Add item</a>
+{% endcall %}
+<section class="panel">
+  <div class="table-wrap"><table>
+    <thead><tr><th>Item</th><th>Category</th><th>Available</th><th>Coverage</th><th>Updated</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td><b>{{ r.name }}</b>{% if r.is_simulated %} <span class="sim-tag">Simulated</span>{% endif %}{% if r.notes %}<br><small class="muted">{{ r.notes }}</small>{% endif %}</td>
+        <td>{{ r.category_label }}</td><td><b>{{ r.quantity_available }}</b> {{ r.unit }}</td><td>{{ r.coverage }}</td><td>{{ r.updated_at|d }}</td>
+        <td>{{ badge('Active', 'green') if r.is_active and r.quantity_available else (badge('Out of stock', 'amber') if r.is_active else badge('Hidden')) }}</td>
+        <td><a class="table-action" href="{{ url_for('resources.edit', rid=r.id) }}">Edit {{ icon('arrow', 15) }}</a></td></tr>
+    {% else %}<tr><td colspan="7"><div class="empty"><h3>No items yet</h3><p>Add the first item.</p></div></td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

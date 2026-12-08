@@ -1,0 +1,20 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, page_header, csrf %}
+{% block title %}{{ 'Edit' if res else 'Add' }} item{% endblock %}
+{% macro v(field, default='') %}{{ form.get(field) if form.get(field) is not none else (res[field] if res else default) }}{% endmacro %}
+{% block content %}
+{{ page_header(('Edit ' ~ res.name) if res else 'Add an item', 'Only eligible donated physical items: health supplies, school items, relief goods.', 'Resource registry') }}
+<form class="form-card" method="post" style="max-width: 760px">{{ csrf() }}
+  <div class="form-grid">
+    <label class="span-2">Item name <span class="required-mark">*</span><input name="name" value="{{ v('name') }}" required></label>
+    <label>Category <span class="required-mark">*</span><select name="category" required>
+      {% for key, (label, _) in M.CATEGORIES.items() %}<option value="{{ key }}" {{ 'selected' if v('category') == key }}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Quantity available <span class="required-mark">*</span><input type="number" min="0" name="quantity_available" value="{{ v('quantity_available', 0) }}" required></label>
+    <label>Unit<input name="unit" value="{{ v('unit', 'pcs') }}"></label>
+    <label>Coverage<input name="coverage" value="{{ v('coverage', 'All puroks') }}" placeholder="All puroks, or e.g. Puroks 1-10"></label>
+    <label class="span-2">Notes<input name="notes" value="{{ v('notes') }}"></label>
+  </div>
+  {% if res %}<label class="check mt-3"><input type="checkbox" name="is_active" {{ 'checked' if res.is_active }}> Listed (uncheck to hide from suggestions)</label>{% endif %}
+  <div class="form-actions"><a class="secondary" href="{{ url_for('resources.index') }}">Cancel</a><button class="primary" type="submit">Save item</button></div>
+</form>
+{% endblock %}

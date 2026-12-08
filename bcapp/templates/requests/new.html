@@ -1,0 +1,82 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, page_header, csrf, purok_select %}
+{% block title %}New request{% endblock %}
+{% block content %}
+{{ page_header("Tell us what you need" if not on_behalf else "File a request for a resident",
+   "Only donated physical items: health supplies, school items, and relief goods. No cash, medicine dispensing, or certificates.",
+   "New assistance request") }}
+<div class="form-layout">
+  <form class="form-card request-form" method="post" enctype="multipart/form-data">
+    {{ csrf() }}
+    {% set step = namespace(n=1) %}
+    {% if on_behalf %}
+    <div class="form-step"><span>{{ step.n }}</span><div><h3>Resident</h3><p>Choose a registered resident, or add a walk-in who has no account.</p></div></div>{% set step.n = step.n + 1 %}
+    <div class="choice-row">
+      <label><input type="radio" name="resident_mode" value="existing" {{ 'checked' if form.get('resident_mode', 'existing') == 'existing' }}> Registered resident</label>
+      <label><input type="radio" name="resident_mode" value="walkin" {{ 'checked' if form.get('resident_mode') == 'walkin' }}> Walk-in resident</label>
+    </div>
+    <div data-show-when="resident_mode=existing">
+      <label class="mt-3">Resident <span class="required-mark">*</span>
+        <select name="resident_id"><option value="">Select resident</option>
+          {% for r in residents %}<option value="{{ r.id }}" {{ 'selected' if form.get('resident_id')|string == r.id|string }}>{{ r.full_name }} · Purok {{ r.purok }} · {{ r.account_id }}{{ ' (pending verification)' if r.status == 'pending' }}</option>{% endfor %}
+        </select></label>
+    </div>
+    <div data-show-when="resident_mode=walkin" class="form-grid mt-1">
+      <label>Full name <span class="required-mark">*</span><input name="walkin_name" value="{{ form.get('walkin_name', '') }}"></label>
+      <label>Purok <span class="required-mark">*</span>{{ purok_select('walkin_purok', form.get('walkin_purok'), required=False) }}</label>
+      <label>Mobile number<input name="walkin_mobile" value="{{ form.get('walkin_mobile', '') }}"></label>
+      <label>Address<input name="walkin_address" value="{{ form.get('walkin_address', '') }}"></label>
+    </div>
+    <hr class="my-4">
+    {% endif %}
+
+    <div class="form-step"><span>{{ step.n }}</span><div><h3>Item details</h3><p>Choose the category that fits the need.</p></div></div>{% set step.n = step.n + 1 %}
+    <label>Resource category <span class="required-mark">*</span>
+      <div class="category-grid">
+        {% for key, (label, examples) in M.CATEGORIES.items() %}
+          <label class="cat"><input type="radio" name="category" value="{{ key }}" {{ 'checked' if form.get('category') == key }} required>
+            <span>{{ icon({'health': 'heart', 'education': 'file', 'relief': 'shield'}[key]) }}</span>
+            <span><b>{{ label }}</b><small>{{ examples }}</small></span></label>
+        {% endfor %}
+      </div>
+    </label>
+    <div class="form-grid">
+      <label class="span-2">Item needed <span class="required-mark">*</span><input name="item_name" value="{{ form.get('item_name', '') }}" placeholder="e.g. Wheelchair, school supply set, family food pack" required></label>
+      <label>Quantity <span class="required-mark">*</span><input type="number" min="1" name="quantity" value="{{ form.get('quantity', '') }}" required></label>
+      <label>Unit<input name="unit" value="{{ form.get('unit', 'pcs') }}" placeholder="pcs, packs, sets"></label>
+      <label class="span-2">Urgency <span class="required-mark">*</span>
+        <select name="urgency" required><option value="">Select urgency level</option>
+          {% for key, (label, _) in M.URGENCY.items() %}<option value="{{ key }}" {{ 'selected' if form.get('urgency') == key }}>{{ label }}</option>{% endfor %}</select></label>
+    </div>
+
+    <div class="form-step divided"><span>{{ step.n }}</span><div><h3>Purok clearance &amp; supporting information</h3><p>Get a purok clearance from your purok chairperson first. It proves you live in {{ barangay_name }}.</p></div></div>
+    <div class="form-grid">
+      <label>Purok clearance number<input name="purok_clearance_no" value="{{ form.get('purok_clearance_no', '') }}" placeholder="As written on the clearance"></label>
+      <label>Upload clearance <span class="optional">PDF, JPG, PNG</span><input class="upload-input" type="file" name="clearance" accept=".pdf,.jpg,.jpeg,.png"></label>
+    </div>
+    <label class="mt-3">Why is this item needed? <span class="required-mark">*</span>
+      <textarea name="explanation" rows="5" required placeholder="Describe the situation the barangay should consider…">{{ form.get('explanation', '') }}</textarea>
+      <small class="field-hint">Please leave out medical details that aren’t needed for review.</small></label>
+    <label class="mt-3">Supporting documents <span class="optional">Optional</span>
+      <input class="upload-input" type="file" name="documents" multiple accept=".pdf,.jpg,.jpeg,.png">
+      <small class="field-hint">Certificate, photo, or other proof · up to 4 MB in total</small></label>
+    <label class="check consent"><input type="checkbox" name="confirm" required> This request is for donated physical items only, not cash, loans, or medicine dispensing.</label>
+    <div class="form-actions">
+      <a class="secondary" href="{{ url_for('main.dashboard') }}">Cancel</a>
+      <button class="primary" type="submit">Submit request {{ icon('arrow') }}</button>
+    </div>
+  </form>
+  <aside class="form-aside">
+    <div><span class="aside-icon">{{ icon('shield') }}</span><h3>People review every request</h3>
+      <p>Priority scores and donor suggestions help barangay officials. They never replace the captain’s decision.</p></div>
+    <hr>
+    <h4>What happens next</h4>
+    <ul>
+      <li>{{ icon('check') }} A kagawad checks the purok clearance and interviews you</li>
+      <li>{{ icon('check') }} The secretary evaluates the request</li>
+      <li>{{ icon('check') }} The captain approves, rejects, or returns it</li>
+      <li>{{ icon('check') }} Items come from barangay stock or a verified donor</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}
