@@ -1,7 +1,7 @@
 # BarangayConnect
 
 Web app for **Barangay Gusa** to take, review, approve and fulfill requests for **donated physical items**
-(health supplies, school items, relief goods). No cash. Built with **Flask + Postgres (SQLAlchemy) + Bootstrap 5/Jinja**,
+(health supplies, school items, relief goods, and other eligible items). No cash. Built with **Flask + Postgres (SQLAlchemy) + Bootstrap 5/Jinja**,
 deployable on **Vercel**. The look follows the Figma Make prototype (teal palette, DM Sans / Manrope).
 
 ## The flow the app enforces
@@ -14,6 +14,11 @@ deployable on **Vercel**. The look follows the Figma Make prototype (teal palett
    - **Path A, barangay stock**: **treasurer** reserves stock and sets a release date, or schedules for when stock arrives.
    - **Path B, outside donor**: secretary picks from **ranked donor suggestions**; the **provider accepts or declines**.
 6. Handover is recorded (amount supplied and any shortfall), the resident is notified and acknowledges receipt.
+
+Donor listings record what is pledged and the **delivery date** when it reaches the barangay; food items also carry an
+**expiry date** (expired food is never suggested). Donors target one or more of the **18 puroks** with checkboxes.
+Officials (kagawad, secretary, captain, treasurer) can **announce donation drives** for selected puroks: residents of
+those puroks and all verified donors are notified. Staff can file only for residents the secretary has **verified**.
 
 Every step writes to an **append-only audit log** (blocked from UPDATE/DELETE by the ORM and a Postgres trigger) and
 sends **in-app notifications**. Roles: resident, provider, kagawad, secretary, captain, treasurer, admin.
@@ -52,7 +57,8 @@ TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/barangayconnect_test pyt
    the `POSTGRES_URL` and `SUPABASE_URL`/`SUPABASE_SECRET_KEY` variables it sets.
 3. **Deploy.** On its first request after each start, the app creates any missing tables, the audit-log trigger,
    row level security and the storage bucket (and demo data if `SEED_DEMO=1` and the database is empty). It never
-   deletes data. Set `AUTO_SETUP=0` to turn this off.
+   deletes data. Set `AUTO_SETUP=0` to turn this off; then run the SQL files in `migrations/` (oldest first) in the
+   Supabase SQL editor after each update instead.
 4. Set up real accounts for barangay personnel (next section).
 
 ## Accounts for barangay personnel
@@ -97,6 +103,8 @@ instead of `requirements.txt` when both exist.
 | `bcapp/services.py` | Audit, notifications, IDs, scoring, donor ranking, duplicate alerts |
 | `bcapp/views/requests.py` | Filing and every workflow action, with role and order checks |
 | `bcapp/views/resources.py` | Provider listings, barangay stock, provider accept/decline/handover |
+| `bcapp/views/drives.py` | Donation drive announcements for selected puroks |
+| `migrations/` | SQL for each schema change, for running by hand in Supabase when `AUTO_SETUP=0` |
 | `bcapp/views/admin.py`, `reports.py` | Accounts, verification, reports, CSV export, audit log |
 | `bcapp/storage.py` | Local (dev), private Supabase Storage, or private Vercel Blob |
 | `bcapp/templates/` | Jinja pages translated from the prototype |
@@ -115,4 +123,7 @@ These were guesses; each is one setting or a few lines to change.
 - **Duplicate alert**: same resident with an open request in the same category, or a similar item within 30 days. It flags, never blocks.
 - **Withdrawal**: residents (and kagawad/secretary) can withdraw before the captain's decision.
 - **Account IDs**: `RES-YYYY-0001` for residents, `ORG-0001` donors, `BRG-0001` staff, `ADM-0001` admin.
-- Schema is created with `create_all`; add Flask-Migrate (Alembic) before changing tables on a live database.
+- **Food vs. non-food**: the donor marks the item type; only food asks for an expiry date.
+- **Who announces drives**: any barangay official (kagawad, secretary, captain, treasurer).
+- Schema is created with `create_all` plus idempotent `ALTER ... IF NOT EXISTS` upgrades on start; the same changes are
+  kept as SQL in `migrations/`.

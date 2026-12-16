@@ -76,4 +76,3 @@ class Config:
     AUTO_SETUP = os.environ.get("AUTO_SETUP", "1") == "1"
     SEED_DEMO = os.environ.get("SEED_DEMO") == "1"
     BARANGAY_NAME = "Barangay Gusa"
-    PUROK_COUNT = 21

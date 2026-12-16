@@ -1,0 +1,38 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, page_header, csrf %}
+{% block title %}Donation drives{% endblock %}
+{% set role = current_user.role %}
+{% block content %}
+{% call page_header("Donation drives",
+   "Drives the barangay has opened for selected puroks." if can_announce else
+   ("Drives open for your purok (Purok " ~ current_user.purok ~ ")." if role == 'resident' else "Open drives you can pledge items for. Add the items under My resources and target the same puroks."),
+   barangay_name) %}
+  {% if can_announce %}<a class="primary" href="{{ url_for('drives.new') }}">{{ icon('megaphone') }} Announce a drive</a>{% endif %}
+  {% if role == 'provider' %}<a class="secondary" href="{{ url_for('resources.edit') }}">{{ icon('plus') }} Pledge an item</a>{% endif %}
+{% endcall %}
+<section class="panel p-3">
+  {% for d in rows %}
+    <article class="drive-card">
+      <div class="d-flex justify-content-between gap-2 flex-wrap align-items-start">
+        <div>
+          <span class="eyebrow">{{ d.category_label }}</span>
+          <h3>{{ d.title }}</h3>
+        </div>
+        {% if d.is_open %}{{ badge('Open', 'green') }}{% elif d.status == 'closed' %}{{ badge('Closed') }}{% else %}{{ badge('Ended') }}{% endif %}
+      </div>
+      <p>{{ d.details }}</p>
+      <div class="drive-meta">
+        <span>{{ icon('home', 15) }} {{ d.puroks }}</span>
+        <span>{{ icon('history', 15) }} {{ d.starts_on|d }}{% if d.ends_on %} to {{ d.ends_on|d }}{% else %} onward{% endif %}</span>
+        {% if can_announce %}<span>{{ icon('user', 15) }} {{ d.created_by.full_name }} · {{ d.created_at|d }}</span>{% endif %}
+      </div>
+      {% if can_announce and d.status == 'open' %}
+        <form method="post" action="{{ url_for('drives.close', did=d.id) }}" class="mt-2">{{ csrf() }}<button class="secondary" type="submit">Close drive</button></form>
+      {% endif %}
+    </article>
+  {% else %}
+    <div class="empty"><h3>No donation drives {{ 'yet' if can_announce else 'open right now' }}</h3>
+      <p>{{ 'Announce one to let residents and donors know.' if can_announce else 'New drives will appear here and in your notifications.' }}</p></div>
+  {% endfor %}
+</section>
+{% endblock %}

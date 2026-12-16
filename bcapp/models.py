@@ -2,7 +2,8 @@
 
 Statuses and role names are plain strings so they read clearly in Postgres and in reports.
 """
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, timezone
 
 from flask_login import UserMixin
 from sqlalchemy import event
@@ -43,7 +44,34 @@ CATEGORIES = {
     "health": ("Health-related supplies", "Wheelchairs, hygiene kits, first-aid kits, approved non-prescription items"),
     "education": ("Education", "Books, school supplies, learning materials, approved devices"),
     "relief": ("Emergency / disaster relief", "Food packs, blankets, hygiene kits, permitted relief items"),
+    "other": ("Others", "Eligible physical items that don't fit the categories above"),
 }
+CATEGORY_ICONS = {"health": "heart", "education": "file", "relief": "shield", "other": "resource"}
+
+# Puroks of the pilot barangay (Gusa has 18).
+PUROK_COUNT = 18
+ALL_PUROKS = "All puroks"
+
+
+def puroks_text(puroks):
+    """Canonical coverage text for a set of purok numbers: "All puroks" or "Puroks 1, 4, 7"."""
+    nums = sorted({int(p) for p in puroks if 1 <= int(p) <= PUROK_COUNT})
+    if not nums or len(nums) == PUROK_COUNT:
+        return ALL_PUROKS
+    return ("Purok " if len(nums) == 1 else "Puroks ") + ", ".join(str(n) for n in nums)
+
+
+def parse_puroks(text):
+    """Purok numbers named in a coverage text ("Puroks 1-10", "Puroks 2, 5"). Empty set means all."""
+    c = (text or "").lower()
+    if not c or "all" in c or "gusa" in c or "barangay-wide" in c:
+        return set()
+    out = set()
+    for lo, hi in re.findall(r"(\d+)\s*(?:-|–|to)\s*(\d+)", c):
+        out.update(range(int(lo), int(hi) + 1))
+    c = re.sub(r"(\d+)\s*(?:-|–|to)\s*(\d+)", " ", c)
+    out.update(int(n) for n in re.findall(r"\d+", c))
+    return {n for n in out if 1 <= n <= PUROK_COUNT}
 
 URGENCY = {
     "urgent": ("Urgent, within 2 days", 30),
@@ -309,9 +337,22 @@ class Resource(db.Model):
     notes = db.Column(db.String(255))
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     is_simulated = db.Column(db.Boolean, default=False, nullable=False)
+    # A listing is what the donor pledges. delivery_date is when the items actually reach the barangay
+    # for distribution; food items also carry an expiry date (non-food items have none).
+    delivery_date = db.Column(db.Date)
+    is_food = db.Column(db.Boolean, default=False, nullable=False)
+    expiry_date = db.Column(db.Date)
     updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     provider = db.relationship("User", foreign_keys=[provider_id])
+
+    @property
+    def is_expired(self):
+        return bool(self.is_food and self.expiry_date and self.expiry_date < date.today())
+
+    @property
+    def target_puroks(self):
+        return parse_puroks(self.coverage)
 
     @property
     def category_label(self):
@@ -339,6 +380,7 @@ class Match(db.Model):
     origin = db.Column(db.String(20), default="barangay", nullable=False)  # barangay | donor
     proposed_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     response_note = db.Column(db.Text)
+    delivery_date = db.Column(db.Date)  # when the donor will actually deliver these units to the barangay
     responded_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -346,6 +388,41 @@ class Match(db.Model):
     provider = db.relationship("User", foreign_keys=[provider_id])
     resource = db.relationship("Resource")
     proposed_by = db.relationship("User", foreign_keys=[proposed_by_id])
+
+
+class DonationDrive(db.Model):
+    """An announcement by barangay officials that a donation drive is open for selected puroks."""
+
+    __tablename__ = "donation_drives"
+
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(150), nullable=False)
+    category = db.Column(db.String(20), nullable=False)
+    details = db.Column(db.Text, nullable=False)
+    puroks = db.Column(db.String(150), nullable=False, default=ALL_PUROKS)  # same format as Resource.coverage
+    starts_on = db.Column(db.Date, nullable=False)
+    ends_on = db.Column(db.Date)
+    status = db.Column(db.String(20), default="open", nullable=False)  # open | closed
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    closed_at = db.Column(db.DateTime(timezone=True))
+
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+    @property
+    def purok_set(self):
+        return parse_puroks(self.puroks)
+
+    @property
+    def category_label(self):
+        return CATEGORIES.get(self.category, (self.category,))[0]
+
+    def covers(self, purok):
+        return not self.purok_set or purok in self.purok_set
+
+    @property
+    def is_open(self):
+        return self.status == "open" and (self.ends_on is None or self.ends_on >= date.today())
 
 
 class Notification(db.Model):
@@ -393,7 +470,8 @@ def _no_audit_delete(mapper, connection, target):
 
 # Supabase publishes the public schema through its REST API. Turning on row level security with no
 # policies closes that door: only this app's own database login (the table owner) can read the tables.
-RLS_TABLES = ("users", "requests", "attachments", "resources", "matches", "notifications", "audit_logs")
+RLS_TABLES = ("users", "requests", "attachments", "resources", "matches", "notifications", "audit_logs",
+              "donation_drives")
 RLS_SQL = "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n" for t in RLS_TABLES)
 
 # Columns added after the first release. create_all() only creates missing tables, so existing
@@ -403,6 +481,10 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS origin varchar(20) NOT NULL DEFAULT 'barangay';
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS delivery_date date;
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS is_food boolean NOT NULL DEFAULT false;
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS expiry_date date;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS delivery_date date;
 UPDATE users SET is_demo = true WHERE email LIKE '%@example.com' AND is_demo = false;
 """
 

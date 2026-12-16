@@ -1,0 +1,20 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, page_header, csrf, purok_checkboxes %}
+{% block title %}Announce a donation drive{% endblock %}
+{% block content %}
+{{ page_header("Announce a donation drive", "Tell residents and verified donors which puroks this drive is for. Residents of the chosen puroks and all verified donors are notified.", "Donation drives") }}
+<form class="form-card" method="post" style="max-width: 820px">{{ csrf() }}
+  <div class="form-grid">
+    <label class="span-2">Title <span class="required-mark">*</span><input name="title" value="{{ form.get('title', '') }}" placeholder="e.g. School supplies drive for the new quarter" required></label>
+    <label>Category <span class="required-mark">*</span><select name="category" required>
+      {% for key, (label, _) in M.CATEGORIES.items() %}<option value="{{ key }}" {{ 'selected' if form.get('category') == key }}>{{ label }}</option>{% endfor %}</select></label>
+    <span></span>
+    <label>Starts <span class="required-mark">*</span><input type="date" name="starts_on" value="{{ form.get('starts_on', today.isoformat()) }}" required></label>
+    <label>Ends <span class="optional">Optional</span><input type="date" name="ends_on" value="{{ form.get('ends_on', '') }}"></label>
+    <label class="span-2">What is needed and how to take part <span class="required-mark">*</span>
+      <textarea name="details" rows="4" required placeholder="Items needed, drop-off point, schedule…">{{ form.get('details', '') }}</textarea></label>
+  </div>
+  <div class="mt-3"><b>Puroks covered</b> <span class="required-mark">*</span>{{ purok_checkboxes('puroks', picked) }}</div>
+  <div class="form-actions"><a class="secondary" href="{{ url_for('drives.index') }}">Cancel</a><button class="primary" type="submit">{{ icon('megaphone') }} Announce drive</button></div>
+</form>
+{% endblock %}

@@ -54,7 +54,9 @@ def dashboard():
             "approved": sum(1 for r in mine if r.decision == "approved"),
             "completed": sum(1 for r in mine if r.status == m.ST_COMPLETED),
         }
-        return render_template("dashboard_resident.html", requests=mine[:5], stats=stats)
+        from .drives import visible_drives
+        return render_template("dashboard_resident.html", requests=mine[:5], stats=stats,
+                               drives=visible_drives(u)[:3])
 
     if u.role == m.PROVIDER:
         resources = Resource.query.filter_by(provider_id=u.id).order_by(Resource.updated_at.desc()).all()

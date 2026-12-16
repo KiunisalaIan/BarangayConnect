@@ -21,8 +21,8 @@
     <div class="resource-list">
       {% for r in resources %}
         <div>
-          <span class="resource-icon r{{ loop.index0 % 3 }}">{{ icon({'health': 'heart', 'relief': 'shield', 'education': 'file'}[r.category]) }}</span>
-          <div><b>{{ r.name }}</b><small>{{ r.category_label }} · Coverage: {{ r.coverage }}</small></div>
+          <span class="resource-icon r{{ loop.index0 % 3 }}">{{ icon(M.CATEGORY_ICONS.get(r.category, 'resource')) }}</span>
+          <div><b>{{ r.name }}</b><small>{{ r.category_label }} · {{ r.coverage }}{% if r.delivery_date %} · delivery {{ r.delivery_date|d }}{% endif %}{% if r.is_food and r.expiry_date %} · expires {{ r.expiry_date|d }}{% endif %}</small></div>
           <span><strong>{{ r.quantity_available }}</strong><small>{{ r.unit }}</small></span>
           <a class="secondary" href="{{ url_for('resources.edit', rid=r.id) }}">Edit</a>
         </div>

@@ -1,15 +1,25 @@
 """Resource registry (provider listings and barangay stock) and provider match responses."""
+from datetime import date
+
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
 from .. import models as m
 from ..decorators import roles_required
 from ..extensions import db
-from ..models import Match, Resource, utcnow
+from ..models import Match, Resource, puroks_text, utcnow
 from ..services import audit, notify, notify_role, request_link
 from ..storage import StorageError
 from ..dss import explain, open_needs_for
 from .requests import close_other_offers, record_handover
+
+
+def parse_date(value):
+    try:
+        return date.fromisoformat((value or "").strip())
+    except ValueError:
+        return None
+
 
 bp = Blueprint("resources", __name__, url_prefix="/resources")
 
@@ -40,8 +50,21 @@ def edit(rid=None):
     f = request.form
     if request.method == "POST":
         qty = f.get("quantity_available", type=int)
+        is_food = f.get("item_kind") == "food"
+        delivery, expiry = parse_date(f.get("delivery_date")), parse_date(f.get("expiry_date"))
+        puroks = puroks_text(f.getlist("puroks", type=int))
+        errors = []
         if f.get("category") not in m.CATEGORIES or not (f.get("name") or "").strip() or qty is None or qty < 0:
-            flash("Fill in the item name, category and a quantity of 0 or more.", "danger")
+            errors.append("Fill in the item name, category and a quantity of 0 or more.")
+        if current_user.role == m.PROVIDER and not delivery:
+            errors.append("Enter the delivery date: when the items will reach the barangay for distribution.")
+        if is_food and not expiry:
+            errors.append("Food items need an expiry date.")
+        if is_food and expiry and delivery and expiry < delivery:
+            errors.append("The expiry date is before the delivery date.")
+        if errors:
+            for e in errors:
+                flash(e, "danger")
         else:
             created = res is None
             if created:
@@ -53,12 +76,19 @@ def edit(rid=None):
             res.category = f["category"]
             res.quantity_available = qty
             res.unit = (f.get("unit") or "pcs").strip()
-            res.coverage = (f.get("coverage") or "All puroks").strip()
+            res.coverage = puroks
             res.notes = (f.get("notes") or "").strip()
+            res.delivery_date = delivery
+            res.is_food = is_food
+            res.expiry_date = expiry if is_food else None
             res.is_active = bool(f.get("is_active")) or created
             db.session.flush()
-            audit("Added resource" if created else "Updated resource", res,
-                  f"{res.name}: {qty} {res.unit}" + ("" if created else f" (was {before})"))
+            detail = f"{res.name}: {qty} {res.unit}" + ("" if created else f" (was {before})") + f" · {res.coverage}"
+            if delivery:
+                detail += f" · delivery {delivery.isoformat()}"
+            if res.expiry_date:
+                detail += f" · expires {res.expiry_date.isoformat()}"
+            audit("Added resource" if created else "Updated resource", res, detail)
             db.session.commit()
             flash("Resource saved.", "success")
             return redirect(url_for("resources.index"))
@@ -100,14 +130,24 @@ def respond(mid):
     if match.status != "proposed" or req.status != m.ST_MATCH_PROPOSED or answer not in ("accept", "decline"):
         flash("This match can no longer be answered.", "warning")
         return redirect(url_for("resources.match_detail", mid=mid))
+    delivery = parse_date(request.form.get("delivery_date"))
+    if answer == "accept" and (not delivery or delivery < date.today()):
+        flash("Enter the date you will deliver the items to the barangay (today or later).", "warning")
+        return redirect(url_for("resources.match_detail", mid=mid))
+    if answer == "accept" and match.resource.is_food and match.resource.expiry_date and delivery > match.resource.expiry_date:
+        flash(f"That date is after the food expires ({match.resource.expiry_date.isoformat()}).", "warning")
+        return redirect(url_for("resources.match_detail", mid=mid))
     match.response_note, match.responded_at = note, utcnow()
     if answer == "accept":
         match.status = "accepted"
+        match.delivery_date = delivery
         req.status = m.ST_MATCH_ACCEPTED
         close_other_offers(req, keep=match)
-        audit("Provider accepted match", match, f"{match.quantity} {req.unit} reserved. {note}".strip())
+        audit("Provider accepted match", match,
+              f"{match.quantity} {req.unit} reserved, delivery {delivery.isoformat()}. {note}".strip())
         notify(req.resident, "A donor accepted your request",
-               f"{current_user.full_name} will provide {req.item_name} for {req.ref}. The barangay will coordinate the handover.",
+               f"{current_user.full_name} will provide {req.item_name} for {req.ref} (delivery to the barangay "
+               f"{delivery.strftime('%b %d, %Y')}). The barangay will coordinate the handover.",
                request_link(req), "match")
     else:
         match.status = "declined"
@@ -169,12 +209,18 @@ def offer(req_id):
     if qty < 1 or qty > e["free"] or qty > req.quantity:
         flash(f"Offer between 1 and {min(e['free'], req.quantity)} {req.unit}.", "warning")
         return redirect(url_for("resources.needs"))
+    delivery = parse_date(request.form.get("delivery_date")) or res.delivery_date
+    if not delivery or delivery < date.today() or res.is_expired or (
+            res.is_food and res.expiry_date and delivery > res.expiry_date):
+        flash("Enter a delivery date from today on, before any food expiry date.", "warning")
+        return redirect(url_for("resources.needs"))
     match = Match(request_id=req.id, provider_id=current_user.id, resource_id=res.id, match_score=e["score"],
-                  quantity=qty, status="offered", origin="donor",
+                  quantity=qty, status="offered", origin="donor", delivery_date=delivery,
                   response_note=(request.form.get("note") or "").strip() or None)
     db.session.add(match)
     db.session.flush()
-    audit("Donor offered help", match, f"{current_user.full_name} · {qty} {req.unit} of {res.name} · match {e['score']}%")
+    audit("Donor offered help", match, f"{current_user.full_name} · {qty} {req.unit} of {res.name} · match {e['score']}%"
+                                       f" · delivery {delivery.isoformat()}")
     notify_role(m.SECRETARY, "A donor offered help", f"{current_user.full_name} offered {qty} {req.unit} for {req.ref}.",
                 request_link(req), "match")
     db.session.commit()

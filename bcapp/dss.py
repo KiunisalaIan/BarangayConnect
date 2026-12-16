@@ -4,6 +4,7 @@ Everything here is advisory. It ranks and explains; people decide (the captain a
 propose or confirm, donors accept or decline).
 """
 import re
+from datetime import date
 from difflib import SequenceMatcher
 
 from sqlalchemy import func
@@ -34,13 +35,8 @@ def name_similarity(a, b):
 
 
 def covers_purok(coverage, purok):
-    c = (coverage or "").lower()
-    if not c or "all" in c or "gusa" in c or "barangay-wide" in c:
-        return True
-    for lo, hi in re.findall(r"(\d+)\s*(?:-|–|to)\s*(\d+)", c):
-        if int(lo) <= purok <= int(hi):
-            return True
-    return str(purok) in re.findall(r"\d+", c)
+    puroks = m.parse_puroks(coverage)
+    return not puroks or purok in puroks
 
 
 def committed_quantity(resource_id, exclude_request_id=None):
@@ -87,10 +83,15 @@ def explain(req, resource, free=None):
     }
 
 
+def not_expired():
+    """Food past its expiry date can't be given out."""
+    return (Resource.expiry_date.is_(None)) | (Resource.expiry_date >= date.today())
+
+
 def donor_listings(category):
     return (Resource.query.join(User, Resource.provider_id == User.id)
             .filter(Resource.category == category, Resource.is_active.is_(True), Resource.quantity_available > 0,
-                    User.status == "verified", User.role == m.PROVIDER)
+                    User.status == "verified", User.role == m.PROVIDER, not_expired())
             .all())
 
 
@@ -143,7 +144,7 @@ def matching_board():
 def recommend_path(req):
     """Advice for the captain: barangay stock (Path A) or an outside donor (Path B), with reasons."""
     stock = [r for r in Resource.query.filter(Resource.provider_id.is_(None), Resource.category == req.category,
-                                              Resource.is_active.is_(True)).all()
+                                              Resource.is_active.is_(True), not_expired()).all()
              if name_similarity(req.item_name, r.name) >= 0.5]
     best_stock = max(stock, key=lambda r: r.quantity_available, default=None)
     donors = rank_donors(req, limit=3)
@@ -173,7 +174,7 @@ def recommend_path(req):
 
 def open_needs_for(provider):
     """Approved requests waiting for a donor where this donor has a fitting listing (for donor offers)."""
-    listings = [r for r in Resource.query.filter_by(provider_id=provider.id, is_active=True).all()
+    listings = [r for r in Resource.query.filter_by(provider_id=provider.id, is_active=True).filter(not_expired()).all()
                 if r.quantity_available > 0]
     out = []
     for req in Req.query.filter(Req.status == m.ST_MATCHING).order_by(Req.score_total.desc().nullslast()).all():

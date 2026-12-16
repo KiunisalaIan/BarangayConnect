@@ -82,20 +82,25 @@ def seed():
     liza = _user(m.RESIDENT, "Liza Mendoza", email="liza@example.com", mobile="09170000003", purok=7)
 
     stock = [
-        Resource(name="Family food pack", category="relief", quantity_available=40, unit="packs"),
+        Resource(name="Family food pack", category="relief", quantity_available=40, unit="packs", is_food=True,
+                 expiry_date=date.today() + timedelta(days=180)),
         Resource(name="Blanket", category="relief", quantity_available=25, unit="pcs"),
         Resource(name="Hygiene kit", category="health", quantity_available=12, unit="kits"),
         Resource(name="School supply set", category="education", quantity_available=0, unit="sets"),
     ]
     listings = [
         Resource(provider_id=p1.id, name="Wheelchair, standard", category="health", quantity_available=3,
-                 unit="pcs", coverage="All puroks", is_simulated=True),
+                 unit="pcs", coverage="All puroks", is_simulated=True,
+                 delivery_date=date.today() + timedelta(days=3)),
         Resource(provider_id=p1.id, name="First-aid kit", category="health", quantity_available=30,
-                 unit="kits", coverage="All puroks", is_simulated=True),
+                 unit="kits", coverage="All puroks", is_simulated=True,
+                 delivery_date=date.today() + timedelta(days=3)),
         Resource(provider_id=p2.id, name="School supply set (grade school)", category="education",
-                 quantity_available=50, unit="sets", coverage="Puroks 1-10", is_simulated=True),
+                 quantity_available=50, unit="sets", coverage="Puroks 1-10", is_simulated=True,
+                 delivery_date=date.today() + timedelta(days=3)),
         Resource(provider_id=p2.id, name="Story books bundle", category="education", quantity_available=20,
-                 unit="bundles", coverage="Puroks 1-10", is_simulated=True),
+                 unit="bundles", coverage="Puroks 1-10", is_simulated=True,
+                 delivery_date=date.today() + timedelta(days=3)),
     ]
     db.session.add_all(stock + listings)
     db.session.flush()

@@ -1,19 +1,35 @@
 {% extends "layout.html" %}
-{% from "partials/macros.html" import icon, page_header, csrf %}
+{% from "partials/macros.html" import icon, page_header, csrf, purok_checkboxes %}
 {% block title %}{{ 'Edit' if res else 'Add' }} item{% endblock %}
-{% macro v(field, default='') %}{{ form.get(field) if form.get(field) is not none else (res[field] if res else default) }}{% endmacro %}
+{% macro v(field, default='') %}{{ form.get(field) if form.get(field) is not none else (res[field] if res and res[field] is not none else default) }}{% endmacro %}
+{% set provider = current_user.role == 'provider' %}
+{% if form.get('item_kind') %}{% set kind = form.get('item_kind') %}{% else %}{% set kind = 'food' if res and res.is_food else 'nonfood' %}{% endif %}
+{% if request.method == 'POST' %}{% set picked = form.getlist('puroks')|map('int')|list %}{% else %}{% set picked = (res.target_puroks|list) if res else [] %}{% endif %}
 {% block content %}
-{{ page_header(('Edit ' ~ res.name) if res else 'Add an item', 'Only eligible donated physical items: health supplies, school items, relief goods.', 'Resource registry') }}
-<form class="form-card" method="post" style="max-width: 760px">{{ csrf() }}
+{{ page_header(('Edit ' ~ res.name) if res else 'Add an item', 'Only eligible donated physical items: health supplies, school items, relief goods, and other eligible items.', 'Resource registry') }}
+<form class="form-card" method="post" style="max-width: 820px">{{ csrf() }}
   <div class="form-grid">
     <label class="span-2">Item name <span class="required-mark">*</span><input name="name" value="{{ v('name') }}" required></label>
     <label>Category <span class="required-mark">*</span><select name="category" required>
       {% for key, (label, _) in M.CATEGORIES.items() %}<option value="{{ key }}" {{ 'selected' if v('category') == key }}>{{ label }}</option>{% endfor %}</select></label>
-    <label>Quantity available <span class="required-mark">*</span><input type="number" min="0" name="quantity_available" value="{{ v('quantity_available', 0) }}" required></label>
+    <label>Quantity {{ 'pledged' if provider else 'available' }} <span class="required-mark">*</span><input type="number" min="0" name="quantity_available" value="{{ v('quantity_available', 0) }}" required></label>
     <label>Unit<input name="unit" value="{{ v('unit', 'pcs') }}"></label>
-    <label>Coverage<input name="coverage" value="{{ v('coverage', 'All puroks') }}" placeholder="All puroks, or e.g. Puroks 1-10"></label>
-    <label class="span-2">Notes<input name="notes" value="{{ v('notes') }}"></label>
+    <label>Delivery date {% if provider %}<span class="required-mark">*</span>{% else %}<span class="optional">Optional</span>{% endif %}
+      <input type="date" name="delivery_date" value="{{ v('delivery_date') }}" {{ 'required' if provider }}>
+      <small class="field-hint">{{ 'When the items will actually reach the barangay for distribution.' if provider else 'When the items arrived or will arrive at the barangay.' }}</small></label>
   </div>
+  <div class="mt-3"><b>Item type</b> <span class="required-mark">*</span>
+    <div class="choice-row">
+      <label><input type="radio" name="item_kind" value="nonfood" {{ 'checked' if kind != 'food' }}> Non-food item</label>
+      <label><input type="radio" name="item_kind" value="food" {{ 'checked' if kind == 'food' }}> Food item</label>
+    </div>
+  </div>
+  <div data-show-when="item_kind=food" class="form-grid mt-3">
+    <label>Expiry date <span class="required-mark">*</span><input type="date" name="expiry_date" value="{{ v('expiry_date') }}">
+      <small class="field-hint">Required for food. Non-food goods have no expiry.</small></label>
+  </div>
+  <div class="mt-3"><b>Target puroks</b>{{ purok_checkboxes('puroks', picked) }}</div>
+  <label class="mt-3">Notes<input name="notes" value="{{ v('notes') }}"></label>
   {% if res %}<label class="check mt-3"><input type="checkbox" name="is_active" {{ 'checked' if res.is_active }}> Listed (uncheck to hide from suggestions)</label>{% endif %}
   <div class="form-actions"><a class="secondary" href="{{ url_for('resources.index') }}">Cancel</a><button class="primary" type="submit">Save item</button></div>
 </form>

@@ -15,6 +15,7 @@ NAV = {
         ("Dashboard", "home", "main.dashboard", {}),
         ("New request", "plus", "requests.new", {}),
         ("My requests", "file", "requests.index", {}),
+        ("Donation drives", "megaphone", "drives.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
     ],
     m.PROVIDER: [
@@ -22,12 +23,14 @@ NAV = {
         ("My resources", "resource", "resources.index", {}),
         ("Open needs", "heart", "resources.needs", {}),
         ("My matches", "match", "resources.matches", {}),
+        ("Donation drives", "megaphone", "drives.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
     ],
     m.KAGAWAD: [
         ("My work queue", "home", "main.dashboard", {}),
         ("File for a resident", "plus", "requests.new", {}),
         ("All requests", "file", "requests.index", {}),
+        ("Donation drives", "megaphone", "drives.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
     ],
     m.SECRETARY: [
@@ -37,6 +40,7 @@ NAV = {
         ("All requests", "file", "requests.index", {}),
         ("Account verification", "shield", "admin.verification", {}),
         ("Reports & audit", "report", "reports.index", {}),
+        ("Donation drives", "megaphone", "drives.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
     ],
     m.CAPTAIN: [
@@ -44,6 +48,7 @@ NAV = {
         ("Donor matching", "match", "matching.board", {}),
         ("All requests", "file", "requests.index", {}),
         ("Reports & audit", "report", "reports.index", {}),
+        ("Donation drives", "megaphone", "drives.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
     ],
     m.TREASURER: [
@@ -51,6 +56,7 @@ NAV = {
         ("Barangay stock", "resource", "resources.index", {}),
         ("All requests", "file", "requests.index", {}),
         ("Reports & audit", "report", "reports.index", {}),
+        ("Donation drives", "megaphone", "drives.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
     ],
     m.ADMIN: [
@@ -90,6 +96,7 @@ def fmt_dt(value, with_time=True):
 
 
 def register(app):
+    app.jinja_env.globals["M"] = m  # also visible inside imported macros
     app.jinja_env.filters["dt"] = fmt_dt
     app.jinja_env.filters["d"] = lambda v: fmt_dt(v, with_time=False)
 

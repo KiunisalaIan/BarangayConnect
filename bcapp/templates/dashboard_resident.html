@@ -17,6 +17,18 @@
   {{ stat("Approved", stats.approved, "Across all requests", "match", "violet") }}
   {{ stat("Completed", stats.completed, "Items received", "check", "green") }}
 </div>
+{% if drives %}
+<section class="panel">
+  <div class="panel-heading"><div><h2>Donation drives for Purok {{ current_user.purok }}</h2><p>Announced by the barangay.</p></div>
+    <a class="link-button" href="{{ url_for('drives.index') }}">View all {{ icon('arrow') }}</a></div>
+  <div class="p-3">
+  {% for d in drives %}
+    <article class="drive-card"><span class="eyebrow">{{ d.category_label }}</span><h3>{{ d.title }}</h3><p>{{ d.details }}</p>
+      <div class="drive-meta"><span>{{ d.puroks }}</span><span>{{ d.starts_on|d }}{% if d.ends_on %} to {{ d.ends_on|d }}{% else %} onward{% endif %}</span></div></article>
+  {% endfor %}
+  </div>
+</section>
+{% endif %}
 <section class="panel">
   <div class="panel-heading"><div><h2>Recent requests</h2><p>Track your latest requests for assistance.</p></div>
     <a class="link-button" href="{{ url_for('requests.index') }}">View all {{ icon('arrow') }}</a></div>
