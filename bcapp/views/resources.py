@@ -148,7 +148,7 @@ def respond(mid):
         notify(req.resident, "A donor accepted your request",
                f"{current_user.full_name} will provide {req.item_name} for {req.ref} (delivery to the barangay "
                f"{delivery.strftime('%b %d, %Y')}). The barangay will coordinate the handover.",
-               request_link(req), "match")
+               request_link(req), "match", category="delivery")
     else:
         match.status = "declined"
         req.status = m.ST_MATCHING

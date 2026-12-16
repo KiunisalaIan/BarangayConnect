@@ -8,12 +8,14 @@
     <div class="register-intro">
       <span class="eyebrow">Join BarangayConnect</span>
       <h1>Create your account</h1>
-      <p>Register as a {{ barangay_name }} resident who needs items, or as an organization that can donate them.</p>
+      <p>{% if in_app %}Register as a {{ barangay_name }} resident. Donor organizations sign up on the BarangayConnect website.{% else %}Register as a {{ barangay_name }} resident who needs items, or as an organization that can donate them.{% endif %}</p>
     </div>
+    {% if not in_app %}
     <div class="type-cards">
       <a href="{{ url_for('auth.register', type='resident') }}" class="{{ 'selected' if kind == 'resident' }}"><span>{{ icon('user') }}</span><b>Resident</b><small>Request donated items</small></a>
       <a href="{{ url_for('auth.register', type='provider') }}" class="{{ 'selected' if kind == 'provider' }}"><span>{{ icon('resource') }}</span><b>Donor organization</b><small>Offer health, school or relief items</small></a>
     </div>
+    {% endif %}
     {{ flashes() }}
     <form class="form-card" method="post" enctype="multipart/form-data">
       {{ csrf() }}<input type="hidden" name="type" value="{{ kind }}">

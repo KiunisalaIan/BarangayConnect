@@ -63,7 +63,7 @@ def logout():
 @bp.route("/register", methods=["GET", "POST"])
 def register():
     kind = request.values.get("type", RESIDENT)
-    if kind not in (RESIDENT, PROVIDER):
+    if kind not in (RESIDENT, PROVIDER) or request.cookies.get("bc_app") == "1":  # the mobile app is resident-only
         kind = RESIDENT
     form = request.form
     if request.method == "POST":
@@ -116,7 +116,7 @@ def register():
                 return render_template("auth/registered.html", user=user)
         for e in errors:
             flash(e, "danger")
-    return render_template("auth/register.html", kind=kind, form=form)
+    return render_template("auth/register.html", kind=kind, form=form, in_app=request.cookies.get("bc_app") == "1")
 
 
 # ------------------------------------------------------------------ passwords

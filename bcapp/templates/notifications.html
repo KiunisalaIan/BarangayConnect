@@ -3,6 +3,7 @@
 {% block title %}Notifications{% endblock %}
 {% block content %}
 {% call page_header("Notifications", "Updates on requests, accounts, and assistance progress.", "Notification center") %}
+  {% if current_user.role == 'resident' %}<a class="secondary" href="{{ url_for('mobile.settings') }}">{{ icon('settings') }} Settings</a>{% endif %}
   <form method="post" action="{{ url_for('main.read_all') }}">{{ csrf() }}<button class="secondary" type="submit">{{ icon('check') }} Mark all as read</button></form>
 {% endcall %}
 <section class="panel notification-module">
@@ -28,5 +29,9 @@
     {% endfor %}
   </div>
 </section>
+{% if current_user.role == 'resident' %}
+<p class="notification-help">Want these on your phone's lock screen? Turn on phone alerts in <a href="{{ url_for('mobile.settings') }}">Notification settings</a>. Barangay staff may still contact you by text or call.</p>
+{% else %}
 <p class="notification-help">Notifications are shown in the app only. Barangay staff may still contact you by text or call.</p>
+{% endif %}
 {% endblock %}

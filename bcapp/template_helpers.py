@@ -17,6 +17,7 @@ NAV = {
         ("My requests", "file", "requests.index", {}),
         ("Donation drives", "megaphone", "drives.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
+        ("Notification settings", "settings", "mobile.settings", {}),
     ],
     m.PROVIDER: [
         ("Dashboard", "home", "main.dashboard", {}),

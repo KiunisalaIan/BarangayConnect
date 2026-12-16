@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import icon, csrf %}
+{% block title %}Residents only{% endblock %}
+{% block body %}
+<main class="center-page"><div class="success-card">
+  <span class="success-icon">{{ icon('phone', 30) }}</span>
+  <h2>This app is for residents</h2>
+  <p>You're signed in as {{ current_user.full_name }} ({{ current_user.role_label }}). Barangay staff and donor organizations use BarangayConnect in a web browser.</p>
+  <form method="post" action="{{ url_for('mobile.leave_app') }}">{{ csrf() }}
+    <button class="primary wide mt-4" type="submit">Sign out</button></form>
+</div></main>
+{% endblock %}

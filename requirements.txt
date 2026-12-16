@@ -6,3 +6,4 @@ SQLAlchemy==2.1.10
 psycopg[binary]==3.3.9
 python-dotenv==1.2.4
 vercel-blob==0.6.2
+pywebpush==2.5.0

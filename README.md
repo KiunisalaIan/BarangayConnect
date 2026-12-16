@@ -94,6 +94,24 @@ Uploads are capped at 4 MB per request because Vercel limits request bodies to 4
 Dependencies are listed only in `requirements.txt`. Don't add a `pyproject.toml`: Vercel installs dependencies from it
 instead of `requirements.txt` when both exist.
 
+## Resident mobile app
+
+Residents install BarangayConnect on their phone from the website itself; there is no app store build.
+It is the same site (same theme, sign up, login and dashboard) running as an installable web app.
+
+- **Android (Chrome):** open the site, sign in, tap **Install** on the banner (or browser menu → *Install app*).
+- **iPhone (iOS 16.4+):** open the site in Safari → **Share** → **Add to Home Screen**, then open it from the home screen.
+  Apple only allows phone alerts for sites added to the home screen.
+- In the app: avatar menu (or Notifications → Settings) → **Notification settings** → *Turn on phone alerts*.
+  Residents choose which updates buzz their phone (request progress, captain's decision, release and handover,
+  donation drives, account) and can set quiet hours (9 PM to 6 AM). The in-app inbox always keeps every update.
+- The installed app is for residents only: staff and donor accounts signed in there are asked to use the website.
+  Registering from the app creates a resident account.
+
+Phone alerts use standard web push. The key pair is created on first use and stored in `app_settings`; to manage
+it yourself set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (base64url, raw P-256) and optionally `VAPID_SUBJECT`
+(`mailto:` or `https:` contact) in Vercel. Changing the keys means every phone has to turn alerts on again.
+
 ## Code map
 
 | Path | What it holds |
@@ -104,6 +122,8 @@ instead of `requirements.txt` when both exist.
 | `bcapp/views/requests.py` | Filing and every workflow action, with role and order checks |
 | `bcapp/views/resources.py` | Provider listings, barangay stock, provider accept/decline/handover |
 | `bcapp/views/drives.py` | Donation drive announcements for selected puroks |
+| `bcapp/views/mobile.py`, `bcapp/push.py` | Resident mobile app: install, notification settings, phone alerts |
+| `public/manifest.webmanifest`, `public/sw.js` | App manifest and service worker (served at the site root) |
 | `migrations/` | SQL for each schema change, for running by hand in Supabase when `AUTO_SETUP=0` |
 | `bcapp/views/admin.py`, `reports.py` | Accounts, verification, reports, CSV export, audit log |
 | `bcapp/storage.py` | Local (dev), private Supabase Storage, or private Vercel Blob |

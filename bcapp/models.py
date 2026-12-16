@@ -434,8 +434,70 @@ class Notification(db.Model):
     message = db.Column(db.String(500), nullable=False)
     link = db.Column(db.String(255))
     icon = db.Column(db.String(20), default="bell")
+    # Which resident setting governs phone alerts for this notification (see NOTIFY_CATEGORIES).
+    category = db.Column(db.String(20))
     read_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+# Resident notification settings. key -> (label, description). Every notification still lands in the
+# in-app inbox; these settings decide which ones also buzz the resident's phone.
+NOTIFY_CATEGORIES = {
+    "request": ("Request progress", "Received, assigned to a kagawad, interviewed, evaluated, returned for review."),
+    "decision": ("Captain's decision", "When your request is approved or not approved."),
+    "delivery": ("Release and handover", "Release schedule, donor pairing, and when items are handed over."),
+    "drives": ("Donation drives", "New donation drives announced for your purok."),
+    "account": ("Account", "When your account is verified or needs attention."),
+}
+QUIET_START_HOUR, QUIET_END_HOUR = 21, 6  # Manila time
+
+
+class NotificationSetting(db.Model):
+    """One row per resident. Missing row = defaults (every category on, quiet hours off)."""
+
+    __tablename__ = "notification_settings"
+
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), primary_key=True)
+    push_enabled = db.Column(db.Boolean, default=True, nullable=False)
+    muted = db.Column(db.String(200), default="", nullable=False)  # comma-separated category keys
+    quiet_hours = db.Column(db.Boolean, default=False, nullable=False)
+    updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+    @property
+    def muted_set(self):
+        return {c for c in (self.muted or "").split(",") if c}
+
+    def wants(self, category):
+        return self.push_enabled and category not in self.muted_set
+
+
+class PushSubscription(db.Model):
+    """A phone or browser that agreed to receive web push for a user."""
+
+    __tablename__ = "push_subscriptions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    endpoint = db.Column(db.Text, nullable=False, unique=True)
+    p256dh = db.Column(db.String(200), nullable=False)
+    auth = db.Column(db.String(100), nullable=False)
+    device = db.Column(db.String(120))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    last_sent_at = db.Column(db.DateTime(timezone=True))
+
+    user = db.relationship("User", foreign_keys=[user_id])
+
+    def info(self):
+        return {"endpoint": self.endpoint, "keys": {"p256dh": self.p256dh, "auth": self.auth}}
+
+
+class AppSetting(db.Model):
+    """Small key/value store for values the app creates for itself (the web push key pair)."""
+
+    __tablename__ = "app_settings"
+
+    key = db.Column(db.String(60), primary_key=True)
+    value = db.Column(db.Text, nullable=False)
 
 
 class AuditLog(db.Model):
@@ -471,7 +533,7 @@ def _no_audit_delete(mapper, connection, target):
 # Supabase publishes the public schema through its REST API. Turning on row level security with no
 # policies closes that door: only this app's own database login (the table owner) can read the tables.
 RLS_TABLES = ("users", "requests", "attachments", "resources", "matches", "notifications", "audit_logs",
-              "donation_drives")
+              "donation_drives", "notification_settings", "push_subscriptions", "app_settings")
 RLS_SQL = "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n" for t in RLS_TABLES)
 
 # Columns added after the first release. create_all() only creates missing tables, so existing
@@ -485,6 +547,7 @@ ALTER TABLE resources ADD COLUMN IF NOT EXISTS delivery_date date;
 ALTER TABLE resources ADD COLUMN IF NOT EXISTS is_food boolean NOT NULL DEFAULT false;
 ALTER TABLE resources ADD COLUMN IF NOT EXISTS expiry_date date;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS delivery_date date;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS category varchar(20);
 UPDATE users SET is_demo = true WHERE email LIKE '%@example.com' AND is_demo = false;
 """
 

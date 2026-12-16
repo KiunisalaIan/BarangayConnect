@@ -76,3 +76,7 @@ class Config:
     AUTO_SETUP = os.environ.get("AUTO_SETUP", "1") == "1"
     SEED_DEMO = os.environ.get("SEED_DEMO") == "1"
     BARANGAY_NAME = "Barangay Gusa"
+    # Web push for the resident mobile app. Optional: without them the app makes and stores its own pair.
+    VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
+    VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
+    VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "")  # mailto: or https: contact for push services

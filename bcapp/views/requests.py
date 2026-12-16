@@ -164,7 +164,7 @@ def new():
             if dup:
                 audit("Duplicate alert", req, f"Possible duplicate of {dup.ref}", actor=SYSTEM)
             notify(resident, "Request received", f"{req.ref} was received. A kagawad will review it next.",
-                   request_link(req), "file")
+                   request_link(req), "file", category="request")
             notify_role(m.KAGAWAD, "New request for intake",
                         f"{resident.full_name} (Purok {req.purok}) requested {req.item_name}.", request_link(req), "file")
             db.session.commit()
@@ -262,7 +262,8 @@ def act(ref, action):
             need(role == m.KAGAWAD and req.status == m.ST_SUBMITTED)
             req.status, req.kagawad_id = m.ST_INTAKE, u.id
             audit("Took request for intake", req)
-            notify(req.resident, "Kagawad assigned", f"{u.full_name} will interview you about {req.ref}.", link, "user")
+            notify(req.resident, "Kagawad assigned", f"{u.full_name} will interview you about {req.ref}.", link, "user",
+                   category="request")
 
         elif action == "intake":
             need(role == m.KAGAWAD and req.status == m.ST_INTAKE and req.kagawad_id == u.id,
@@ -280,7 +281,8 @@ def act(ref, action):
             req.status = m.ST_EVALUATION
             audit("Completed intake", req, f"Purok clearance checked ({req.purok_clearance_no or 'uploaded'}); "
                   f"vulnerability: {req.vulnerability or 'none'}")
-            notify(req.resident, "Interview done", f"{req.ref} is now with the barangay secretary for evaluation.", link, "file")
+            notify(req.resident, "Interview done", f"{req.ref} is now with the barangay secretary for evaluation.", link, "file",
+                   category="request")
             notify_role(m.SECRETARY, "Request ready for evaluation", f"{req.ref}: {req.item_name}.", link, "file")
 
         elif action == "reassign":
@@ -307,7 +309,8 @@ def act(ref, action):
                 audit("Evaluated request", req, f"Complete. Severity {req.severity}. {notes}")
                 audit("Calculated advisory score", req, f"Priority score {total}/100", actor=SYSTEM)
                 notify_role(m.CAPTAIN, "Request awaiting your decision", f"{req.ref} (score {total}).", link, "queue")
-                notify(req.resident, "Evaluation complete", f"{req.ref} is waiting for the captain's decision.", link, "file")
+                notify(req.resident, "Evaluation complete", f"{req.ref} is waiting for the captain's decision.", link, "file",
+                       category="request")
             elif result == "return":
                 req.status = m.ST_INTAKE
                 audit("Returned to kagawad", req, notes)
@@ -334,17 +337,19 @@ def act(ref, action):
                 else:
                     req.status = m.ST_MATCHING
                     notify_role(m.SECRETARY, "Approved request needs a provider", f"{req.ref}: {req.item_name}.", link, "match")
-                notify(req.resident, "Request approved", f"{req.ref} was approved. {reason}", link, "check")
+                notify(req.resident, "Request approved", f"{req.ref} was approved. {reason}", link, "check", category="decision")
             elif decision == "rejected":
                 req.status = m.ST_REJECTED
-                notify(req.resident, "Request not approved", f"{req.ref} was not approved. Reason: {reason}", link, "file")
+                notify(req.resident, "Request not approved", f"{req.ref} was not approved. Reason: {reason}", link, "file",
+                       category="decision")
             else:
                 back = f.get("return_to")
                 req.status = m.ST_INTAKE if back == "intake" else m.ST_EVALUATION
                 req.decided_at = None  # decision is pending again; the audit log keeps this return
                 notify(req.kagawad if back == "intake" else req.secretary, "Request returned by the captain",
                        f"{req.ref}: {reason}", link, "history")
-                notify(req.resident, "Request needs more review", f"{req.ref} was returned for more information.", link, "file")
+                notify(req.resident, "Request needs more review", f"{req.ref} was returned for more information.", link, "file",
+                       category="request")
             audit(f"Captain {decision}", req, reason + (f" · Path: {req.fulfillment_path}" if decision == "approved" else ""))
 
         elif action == "reroute":
@@ -384,7 +389,7 @@ def act(ref, action):
             audit("Stock check", req, detail + (f". {req.treasurer_notes}" if req.treasurer_notes else ""))
             notify(req.resident, "Release scheduled" if available else "Waiting for stock",
                    f"{req.ref}: {'items can be claimed' if available else 'expected'} on {req.release_date.strftime('%b %d, %Y')}.",
-                   link, "resource")
+                   link, "resource", category="delivery")
 
         # ---------------- Path B: provider match
         elif action == "propose":
@@ -409,7 +414,7 @@ def act(ref, action):
                        url_for("resources.match_detail", mid=offer.id), "check")
                 notify(req.resident, "A donor will provide your items",
                        f"{offer.provider.full_name} will provide {req.item_name} for {req.ref}. The barangay will coordinate the handover.",
-                       link, "match")
+                       link, "match", category="delivery")
             else:
                 offer.status = "not_used"
                 offer.response_note = (f.get("note") or "").strip() or offer.response_note
@@ -485,7 +490,7 @@ def record_handover(req, qty, notes, proof=None):
           + (f". {notes}" if notes else ""))
     notify(req.resident, "Assistance handed over",
            f"{req.ref}: {qty} of {req.quantity} {req.unit} recorded as handed over. Please confirm you received them.",
-           request_link(req), "check")
+           request_link(req), "check", category="delivery")
 
 
 def propose_match(req, res, actor):
