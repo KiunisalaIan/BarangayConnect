@@ -10,7 +10,7 @@
     {{ csrf() }}
     {% set step = namespace(n=1) %}
     {% if on_behalf %}
-    <div class="form-step"><span>{{ step.n }}</span><div><h3>Resident</h3><p>Choose a registered resident, or add a walk-in who has no account.</p></div></div>{% set step.n = step.n + 1 %}
+    <div class="form-step"><span>{{ step.n }}</span><div><h3>Resident</h3><p>Choose a registered resident whose account the secretary has verified, or add a walk-in who has no account.</p></div></div>{% set step.n = step.n + 1 %}
     <div class="choice-row">
       <label><input type="radio" name="resident_mode" value="existing" {{ 'checked' if form.get('resident_mode', 'existing') == 'existing' }}> Registered resident</label>
       <label><input type="radio" name="resident_mode" value="walkin" {{ 'checked' if form.get('resident_mode') == 'walkin' }}> Walk-in resident</label>
@@ -18,7 +18,7 @@
     <div data-show-when="resident_mode=existing">
       <label class="mt-3">Resident <span class="required-mark">*</span>
         <select name="resident_id"><option value="">Select resident</option>
-          {% for r in residents %}<option value="{{ r.id }}" {{ 'selected' if form.get('resident_id')|string == r.id|string }}>{{ r.full_name }} · Purok {{ r.purok }} · {{ r.account_id }}{{ ' (pending verification)' if r.status == 'pending' }}</option>{% endfor %}
+          {% for r in residents %}<option value="{{ r.id }}" {{ 'selected' if form.get('resident_id')|string == r.id|string }}>{{ r.full_name }} · Purok {{ r.purok }} · {{ r.account_id }}</option>{% endfor %}
         </select></label>
     </div>
     <div data-show-when="resident_mode=walkin" class="form-grid mt-1">
@@ -35,7 +35,7 @@
       <div class="category-grid">
         {% for key, (label, examples) in M.CATEGORIES.items() %}
           <label class="cat"><input type="radio" name="category" value="{{ key }}" {{ 'checked' if form.get('category') == key }} required>
-            <span>{{ icon({'health': 'heart', 'education': 'file', 'relief': 'shield'}[key]) }}</span>
+            <span>{{ icon(M.CATEGORY_ICONS.get(key, 'resource')) }}</span>
             <span><b>{{ label }}</b><small>{{ examples }}</small></span></label>
         {% endfor %}
       </div>

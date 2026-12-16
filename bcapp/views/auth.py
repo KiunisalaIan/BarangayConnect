@@ -6,7 +6,7 @@ from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import func
 
 from ..extensions import db
-from ..models import ADMIN, PROVIDER, RESIDENT, Attachment, User, utcnow
+from ..models import ADMIN, PROVIDER, PUROK_COUNT, RESIDENT, Attachment, User, utcnow
 from ..services import assign_account_id, audit, notify_role, temp_id
 from ..storage import StorageError, store_upload
 
@@ -82,7 +82,7 @@ def register():
         if not form.get("consent"):
             errors.append("Please confirm the information is true and accept the privacy policy.")
         purok = form.get("purok", type=int)
-        if kind == RESIDENT and not (purok and 1 <= purok <= current_app.config["PUROK_COUNT"]):
+        if kind == RESIDENT and not (purok and 1 <= purok <= PUROK_COUNT):
             errors.append("Choose your purok.")
         doc = request.files.get("document")
         if not doc or not doc.filename:

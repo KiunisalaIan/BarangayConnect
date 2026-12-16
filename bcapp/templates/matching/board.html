@@ -20,7 +20,7 @@
       </div>
       <div class="board-pick">
         {% if row.offers %}
-          <div class="offer-note">{{ icon('heart') }}<span><b>{{ row.offers|length }} donor offer{{ 's' if row.offers|length != 1 }}</b> waiting for confirmation: {% for o in row.offers %}{{ o.provider.full_name }} ({{ o.quantity }}){{ ', ' if not loop.last }}{% endfor %}.
+          <div class="offer-note">{{ icon('heart') }}<span><b>{{ row.offers|length }} donor offer{{ 's' if row.offers|length != 1 }}</b> waiting for confirmation: {% for o in row.offers %}{{ o.provider.full_name }} ({{ o.quantity }}{% if o.delivery_date %}, delivery {{ o.delivery_date|d }}{% endif %}){{ ', ' if not loop.last }}{% endfor %}.
             <a href="{{ url_for('requests.detail', ref=r.ref) }}">Review offers</a></span></div>
         {% elif row.pick %}{% set e = row.pick %}
           <label class="pick-head">

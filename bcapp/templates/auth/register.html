@@ -34,9 +34,11 @@
       </div>
       <div class="section-heading divided"><span>02</span><div><h3>Account &amp; verification</h3><p>The barangay checks your document before activating the account.</p></div></div>
       <div class="form-grid">
-        <label>Email address <span class="required-mark">*</span><input type="email" name="email" value="{{ form.get('email', '') }}" placeholder="name@email.com" required></label>
-        <label>Create password <span class="required-mark">*</span><input type="password" name="password" minlength="8" placeholder="At least 8 characters" required></label>
-        <label>Confirm password <span class="required-mark">*</span><input type="password" name="password2" minlength="8" required></label>
+        <div class="field-stack">
+          <label>Email address <span class="required-mark">*</span><input type="email" name="email" value="{{ form.get('email', '') }}" placeholder="name@email.com" required></label>
+          <label>Create password <span class="required-mark">*</span><input type="password" name="password" minlength="8" placeholder="At least 8 characters" autocomplete="new-password" required></label>
+          <label>Confirm password <span class="required-mark">*</span><input type="password" name="password2" minlength="8" placeholder="Type the password again" autocomplete="new-password" required></label>
+        </div>
         <label>Verification document <span class="required-mark">*</span>
           <input class="upload-input" type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" required>
           <small class="field-hint">{{ 'Government ID or proof of residence in Gusa' if kind == 'resident' else 'SEC/DTI registration or accreditation' }} · PDF, JPG or PNG up to 4 MB</small></label>

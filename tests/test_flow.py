@@ -174,7 +174,12 @@ def test_path_b_match_decline_then_accept(app):
     act(sc, r3.ref, "propose", resource_id=other.id)
     match2 = req(r3.ref).active_match
     pc1 = login(app, p1)
+    # Accepting needs the date the items will actually reach the barangay.
     pc1.post(f"/resources/matches/{match2.id}/respond", data={"answer": "accept"})
+    assert req(r3.ref).status == m.ST_MATCH_PROPOSED
+    delivery = date.today() + timedelta(days=2)
+    pc1.post(f"/resources/matches/{match2.id}/respond", data={"answer": "accept", "delivery_date": delivery.isoformat()})
+    assert req(r3.ref).active_match.delivery_date == delivery
     assert req(r3.ref).status == m.ST_MATCH_ACCEPTED
     assert "Liza Mendoza" in pc1.get(f"/resources/matches/{match2.id}").data.decode()
     pc1.post(f"/resources/matches/{match2.id}/handover", data={"quantity_supplied": 2})

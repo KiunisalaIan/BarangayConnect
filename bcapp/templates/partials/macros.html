@@ -17,6 +17,7 @@
 {%- elif name == 'search' %}<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>
 {%- elif name == 'upload' %}<path d="M12 16V3M7 8l5-5 5 5M4 15v6h16v-6"/>
 {%- elif name == 'heart' %}<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.7-7.5a5.5 5.5 0 0 0 1.1-8.9Z"/>
+{%- elif name == 'megaphone' %}<path d="M3 10v4h3l7 5V5L6 10H3Z"/><path d="M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/>
 {%- endif %}</svg>
 {%- endmacro %}
 
@@ -50,8 +51,20 @@
 {% macro purok_select(name='purok', selected=None, required=True) -%}
 <select name="{{ name }}" {{ 'required' if required }}>
   <option value="">Select purok</option>
-  {% for n in range(1, 22) %}<option value="{{ n }}" {{ 'selected' if selected|string == n|string }}>Purok {{ n }}</option>{% endfor %}
+  {% for n in range(1, M.PUROK_COUNT + 1) %}<option value="{{ n }}" {{ 'selected' if selected|string == n|string }}>Purok {{ n }}</option>{% endfor %}
 </select>
+{%- endmacro %}
+
+{# Multi-select puroks as checkboxes. `checked` is a set of purok numbers; empty means all puroks. #}
+{% macro purok_checkboxes(name='puroks', checked=None) -%}
+{% set checked = checked or [] %}
+<div class="purok-picker" data-purok-picker>
+  <label class="check purok-all"><input type="checkbox" data-purok-all {{ 'checked' if not checked }}> All puroks</label>
+  <div class="purok-grid">
+    {% for n in range(1, M.PUROK_COUNT + 1) %}<label class="check"><input type="checkbox" name="{{ name }}" value="{{ n }}" {{ 'checked' if n in checked }}> Purok {{ n }}</label>{% endfor %}
+  </div>
+  <small class="field-hint">Tick “All puroks”, or choose one or more puroks.</small>
+</div>
 {%- endmacro %}
 
 {% macro request_rows(rows, show_resident=True, show_score=False) -%}

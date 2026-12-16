@@ -89,7 +89,8 @@ def new():
         flash("Your account must be verified by the barangay before you can file a request.", "warning")
         return redirect(url_for("main.dashboard"))
     form = request.form
-    residents = (User.query.filter_by(role=m.RESIDENT).filter(User.status != "disabled")
+    # Only accounts the secretary has verified. Pending, rejected or disabled accounts can't receive aid.
+    residents = (User.query.filter_by(role=m.RESIDENT, status="verified")
                  .order_by(User.full_name).all() if on_behalf else [])
 
     if request.method == "POST":
@@ -99,7 +100,7 @@ def new():
             if form.get("resident_mode") == "walkin":
                 wname = (form.get("walkin_name") or "").strip()
                 wpurok = form.get("walkin_purok", type=int)
-                if not wname or not wpurok:
+                if not wname or not wpurok or not 1 <= wpurok <= m.PUROK_COUNT:
                     errors.append("Enter the walk-in resident's name and purok.")
                 else:
                     # Walk-in residents have no password; staff vouch for them in person.
@@ -111,6 +112,9 @@ def new():
                 resident = db.session.get(User, form.get("resident_id", type=int) or 0)
                 if not resident or resident.role != m.RESIDENT:
                     errors.append("Choose the resident you are filing for.")
+                elif resident.status != "verified":
+                    errors.append("This resident's account isn't verified by the secretary, so no request can be "
+                                  "filed for it. Verify the account first under Account verification.")
         category = form.get("category")
         qty = form.get("quantity", type=int)
         if category not in m.CATEGORIES:

@@ -7,7 +7,7 @@ from flask_login import current_user
 
 from .extensions import db
 from .models import (
-    ID_PREFIX, OPEN_STATUSES, SEVERITY, URGENCY, AssistanceRequest, AuditLog, Match,
+    ID_PREFIX, OPEN_STATUSES, SEVERITY, URGENCY, AssistanceRequest, AuditLog, DonationDrive, Match,
     Notification, Resource, User, utcnow,
 )
 
@@ -52,6 +52,8 @@ def audit(action, entity=None, details="", actor=None):
         entity_type, entity_ref = "user", entity.account_id
     elif isinstance(entity, Resource):
         entity_type, entity_ref = "resource", f"RSC-{entity.id:04d}"
+    elif isinstance(entity, DonationDrive):
+        entity_type, entity_ref = "drive", f"DRV-{entity.id:04d}"
     elif isinstance(entity, Match):
         entity_type, entity_ref = "request", entity.request.ref
     db.session.add(AuditLog(

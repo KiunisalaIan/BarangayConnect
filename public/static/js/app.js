@@ -12,6 +12,15 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   document.addEventListener("change", sync);
   sync();
+  // Purok picker: "All puroks" clears the single puroks, and picking a purok clears "All puroks".
+  document.querySelectorAll("[data-purok-picker]").forEach((picker) => {
+    const all = picker.querySelector("[data-purok-all]");
+    const boxes = picker.querySelectorAll(".purok-grid input");
+    all.addEventListener("change", () => { if (all.checked) boxes.forEach((b) => (b.checked = false)); });
+    boxes.forEach((b) => b.addEventListener("change", () => {
+      all.checked = ![...boxes].some((x) => x.checked);
+    }));
+  });
   // Password show/hide
   document.querySelectorAll("[data-toggle-password]").forEach((btn) => {
     btn.addEventListener("click", () => {

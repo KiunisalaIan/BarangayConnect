@@ -54,7 +54,7 @@
             <span class="contributer-logo">{{ o.provider.initials }}</span>
             <div class="contributer-name"><b>{{ o.provider.full_name }}</b><small>{{ icon('shield', 14) }} Verified donor · offered {{ o.created_at|d }}</small></div>
             <div><small>Listing</small><b>{{ o.resource.name }}</b></div>
-            <div><small>Offers</small><b>{{ o.quantity }} of {{ req.quantity }} {{ req.unit }}</b></div>
+            <div><small>Offers</small><b>{{ o.quantity }} of {{ req.quantity }} {{ req.unit }}</b>{% if o.delivery_date %}<small>Delivery {{ o.delivery_date|d }}</small>{% endif %}</div>
             <div><small>Note</small><b>{{ o.response_note or '–' }}</b></div>
             <div class="match-score"><strong>{{ o.match_score or '–' }}%</strong><small>match</small></div>
             {% if R == 'secretary' %}
@@ -78,9 +78,9 @@
             <span class="rank">{{ loop.index }}</span>
             <span class="contributer-logo">{{ c.provider.initials }}</span>
             <div class="contributer-name"><b>{{ c.provider.full_name }}</b><small>{{ icon('shield', 14) }} Verified donor{% if c.resource.is_simulated %} · <span class="sim-tag">Simulated</span>{% endif %}</small></div>
-            <div><small>Listing</small><b>{{ c.resource.name }}</b></div>
+            <div><small>Listing</small><b>{{ c.resource.name }}</b>{% if c.resource.delivery_date %}<small>Delivery {{ c.resource.delivery_date|d }}</small>{% endif %}{% if c.resource.is_food and c.resource.expiry_date %}<small>Expires {{ c.resource.expiry_date|d }}</small>{% endif %}</div>
             <div><small>Free now</small><b>{{ c.free }} {{ c.resource.unit }}{% if not c.qty_ok %} (partial){% endif %}</b></div>
-            <div><small>Coverage</small><b>{{ c.resource.coverage }}</b></div>
+            <div><small>Target puroks</small><b>{{ c.resource.coverage }}</b></div>
             <div class="match-score"><strong>{{ c.score }}%</strong><small>match</small></div>
             {% if R == 'secretary' %}
             <form method="post" action="{{ act }}propose">{{ csrf() }}<input type="hidden" name="resource_id" value="{{ c.resource.id }}">
@@ -275,7 +275,7 @@
 
     {% if R in ['kagawad', 'secretary', 'treasurer'] and ((S == M.ST_SCHEDULED and req.stock_available) or S == M.ST_MATCH_ACCEPTED) %}{% set shown.any = True %}
     <section class="panel action-card">
-      <h3>Record handover</h3><p>{% if S == M.ST_MATCH_ACCEPTED %}From {{ req.active_match.provider.full_name }}.{% else %}From barangay stock, scheduled {{ req.release_date|d }}.{% endif %} Record what the resident received; any shortfall is kept.</p>
+      <h3>Record handover</h3><p>{% if S == M.ST_MATCH_ACCEPTED %}From {{ req.active_match.provider.full_name }}{% if req.active_match.delivery_date %}, delivering to the barangay {{ req.active_match.delivery_date|d }}{% endif %}.{% else %}From barangay stock, scheduled {{ req.release_date|d }}.{% endif %} Record what the resident received; any shortfall is kept.</p>
       <form method="post" action="{{ act }}handover" enctype="multipart/form-data">{{ csrf() }}
         <label>Amount handed over <span class="required-mark">*</span><input type="number" min="0" max="{{ req.quantity }}" name="quantity_supplied" value="{{ req.quantity }}" required></label>
         <label>Notes<textarea name="handover_notes" rows="2" placeholder="Who received it, where, any shortfall"></textarea></label>

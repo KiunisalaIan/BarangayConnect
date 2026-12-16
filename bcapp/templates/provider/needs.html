@@ -21,6 +21,7 @@
             <details><summary class="link-button">Why it fits</summary>{{ match_parts(e) }}</details>
             <div class="d-flex gap-2 align-items-end mt-2">
               <label class="flex-grow-0">Quantity<input type="number" name="quantity" min="1" max="{{ [e.free, r.quantity]|min }}" value="{{ e.give }}" style="width: 110px"></label>
+              <label class="flex-grow-0">Delivery date<input type="date" name="delivery_date" required min="{{ now_local.date().isoformat() }}" {% if e.resource.is_food and e.resource.expiry_date %}max="{{ e.resource.expiry_date.isoformat() }}"{% endif %} value="{{ e.resource.delivery_date.isoformat() if e.resource.delivery_date and e.resource.delivery_date >= now_local.date() else '' }}"></label>
               <button class="primary" type="submit">{{ icon('heart') }} Offer to help</button>
             </div>
           </form>
