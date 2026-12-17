@@ -94,21 +94,31 @@ Uploads are capped at 4 MB per request because Vercel limits request bodies to 4
 Dependencies are listed only in `requirements.txt`. Don't add a `pyproject.toml`: Vercel installs dependencies from it
 instead of `requirements.txt` when both exist.
 
-## Resident mobile app (Flutter)
+## Resident mobile app (free options only)
 
-`mobile_app/` is the resident app for Android and iPhone, written in Flutter. Same theme, sign up, sign in and
-dashboard as the website, plus **Notification settings** and real push notifications. It talks to this Flask app
-through a JSON API at `/api/v1` (`bcapp/views/api.py`), so there is still one backend and one database.
+Residents get push notifications on their phones in two free ways; no Apple Developer account or app store fee:
 
-- Residents only: staff and donor accounts are told to use the website. Sign-up from the app creates a resident.
-- Push goes through Firebase Cloud Messaging (`bcapp/push.py`), after the database commit, only for the categories
-  the resident left on (request progress, captain's decision, release and handover, donation drives, account),
-  and not during quiet hours (9 PM to 6 AM) if they turned those on. The inbox always keeps every update.
-- Residents can also change these settings on the website (avatar menu → Notification settings).
+| Phone | How residents get it | Push through |
+| --- | --- | --- |
+| Android | The Flutter app in `mobile_app/` (APK built free on GitHub Actions, shared by link) | Firebase Cloud Messaging (free) |
+| iPhone (iOS 16.4+) | The website: Safari → Share → **Add to Home Screen**, then turn on notifications | Standard web push (free) |
 
-Server setup for push: in Firebase console → Project settings → Service accounts → *Generate new private key*,
-then paste the whole JSON into a Vercel environment variable `FIREBASE_SERVICE_ACCOUNT` and redeploy. Without it
-the app works but phones get no push. Building and publishing the app: see [mobile_app/README.md](mobile_app/README.md).
+Both use the same account, theme, sign up, sign in and dashboard, and the same **Notification settings**: which
+updates reach the phone (request progress, captain's decision, release and handover, donation drives, account) and
+quiet hours (9 PM to 6 AM). The inbox always keeps every update. Pushes are sent after the database commit and only
+to residents (`bcapp/push.py`). The Android app talks to the JSON API at `/api/v1` (`bcapp/views/api.py`).
+
+Tradeoff on iPhone: no App Store app. Residents must add the site to the home screen once (the website shows them
+how), and Apple only allows web push from there, on iOS 16.4 or later.
+
+Setup:
+- **Android push:** Firebase project (free) → add Android app `app.barangayconnect.resident` → put
+  `google-services.json` in the GitHub secret `GOOGLE_SERVICES_JSON`; Firebase → Service accounts → *Generate new
+  private key* → paste the JSON into the Vercel variable `FIREBASE_SERVICE_ACCOUNT`.
+- **Android app download:** run the *Android app* workflow (Actions tab), download the APK, share it (e.g. Google
+  Drive) and put the link in the Vercel variable `ANDROID_APP_URL`. Details in [mobile_app/README.md](mobile_app/README.md).
+- **iPhone web push:** nothing to set up. The key pair is created on first use and stored in `app_settings`
+  (or set `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`). Changing keys means residents turn notifications on again.
 
 ## Code map
 
@@ -121,8 +131,9 @@ the app works but phones get no push. Building and publishing the app: see [mobi
 | `bcapp/views/resources.py` | Provider listings, barangay stock, provider accept/decline/handover |
 | `bcapp/views/drives.py` | Donation drive announcements for selected puroks |
 | `bcapp/views/api.py` | JSON API for the resident mobile app (token sign-in, residents only) |
-| `bcapp/push.py`, `bcapp/views/settings.py` | Push notifications (Firebase) and resident notification settings |
-| `mobile_app/` | Flutter resident app for Android and iPhone |
+| `bcapp/push.py`, `bcapp/views/settings.py` | Push notifications (Firebase for Android, web push for iPhone) and settings |
+| `mobile_app/` | Flutter resident app for Android |
+| `public/manifest.webmanifest`, `public/sw.js` | Lets iPhone residents add the website to the home screen and get web push |
 | `migrations/` | SQL for each schema change, for running by hand in Supabase when `AUTO_SETUP=0` |
 | `bcapp/views/admin.py`, `reports.py` | Accounts, verification, reports, CSV export, audit log |
 | `bcapp/storage.py` | Local (dev), private Supabase Storage, or private Vercel Blob |

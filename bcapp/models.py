@@ -472,7 +472,7 @@ class NotificationSetting(db.Model):
 
 
 class PushDevice(db.Model):
-    """A phone with the resident app, registered for push through Firebase Cloud Messaging."""
+    """An Android phone with the resident app, registered for push through Firebase Cloud Messaging."""
 
     __tablename__ = "push_devices"
 
@@ -484,6 +484,37 @@ class PushDevice(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
     last_seen_at = db.Column(db.DateTime(timezone=True), default=utcnow)
     last_sent_at = db.Column(db.DateTime(timezone=True))
+
+
+class PushSubscription(db.Model):
+    """Web push for residents on iPhone: the website added to the home screen (iOS 16.4+). Free, no Apple account."""
+
+    __tablename__ = "push_subscriptions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    endpoint = db.Column(db.Text, nullable=False, unique=True)
+    p256dh = db.Column(db.String(200), nullable=False)
+    auth = db.Column(db.String(100), nullable=False)
+    device = db.Column(db.String(120))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    last_sent_at = db.Column(db.DateTime(timezone=True))
+
+    @property
+    def platform(self):
+        return "web"
+
+    def info(self):
+        return {"endpoint": self.endpoint, "keys": {"p256dh": self.p256dh, "auth": self.auth}}
+
+
+class AppSetting(db.Model):
+    """Small key/value store for values the app creates for itself (the web push key pair)."""
+
+    __tablename__ = "app_settings"
+
+    key = db.Column(db.String(60), primary_key=True)
+    value = db.Column(db.Text, nullable=False)
 
 
 class ApiToken(db.Model):
@@ -534,7 +565,8 @@ def _no_audit_delete(mapper, connection, target):
 # Supabase publishes the public schema through its REST API. Turning on row level security with no
 # policies closes that door: only this app's own database login (the table owner) can read the tables.
 RLS_TABLES = ("users", "requests", "attachments", "resources", "matches", "notifications", "audit_logs",
-              "donation_drives", "notification_settings", "push_devices", "api_tokens")
+              "donation_drives", "notification_settings", "push_devices", "api_tokens",
+              "push_subscriptions", "app_settings")
 RLS_SQL = "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n" for t in RLS_TABLES)
 
 # Columns added after the first release. create_all() only creates missing tables, so existing

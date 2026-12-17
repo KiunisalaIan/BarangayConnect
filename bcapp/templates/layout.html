@@ -53,6 +53,17 @@
       </div>
     </header>
     <div class="page">
+      {% if current_user.role == 'resident' %}
+      {# Phones only: iPhone gets "Add to Home Screen" (free push), Android gets the app link when there is one. #}
+      <section class="install-banner" data-install-banner data-android-url="{{ android_app_url }}" hidden>
+        <span class="install-icon">{{ icon('phone', 22) }}</span>
+        <div><b>Get updates on your phone</b>
+          <p data-install-ios hidden>Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>. Open BarangayConnect from your home screen and turn on notifications in Notification settings.</p>
+          <p data-install-android hidden>Install the BarangayConnect app for Android to get push notifications about your requests.</p></div>
+        <a class="primary" data-install-android-link hidden href="{{ android_app_url or '#' }}">Get the app</a>
+        <button class="install-close" type="button" data-install-dismiss aria-label="Dismiss">&times;</button>
+      </section>
+      {% endif %}
       {{ flashes() }}
       {% block content %}{% endblock %}
     </div>

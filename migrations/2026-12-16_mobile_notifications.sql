@@ -1,4 +1,5 @@
--- BarangayConnect: resident mobile app (Flutter): sign-in tokens, push devices, notification settings.
+-- BarangayConnect: resident push notifications. Android app (Flutter + Firebase): sign-in tokens, push devices.
+-- iPhone (website on the home screen): web push subscriptions. Shared: notification settings.
 --
 -- The app applies the same changes by itself on its first request after a deploy (AUTO_SETUP, the default),
 -- so running this by hand is only needed when AUTO_SETUP=0. Paste it into the Supabase SQL editor.
@@ -42,9 +43,30 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 );
 CREATE INDEX IF NOT EXISTS ix_api_tokens_user_id ON api_tokens (user_id);
 
+-- iPhone residents: web push from the website added to the home screen.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id           SERIAL PRIMARY KEY,
+    user_id      integer      NOT NULL REFERENCES users (id),
+    endpoint     text         NOT NULL UNIQUE,
+    p256dh       varchar(200) NOT NULL,
+    auth         varchar(100) NOT NULL,
+    device       varchar(120),
+    created_at   timestamptz  NOT NULL DEFAULT now(),
+    last_sent_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS ix_push_subscriptions_user_id ON push_subscriptions (user_id);
+
+-- Values the app makes for itself (the web push key pair when VAPID_* env vars are not set).
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   varchar(60) PRIMARY KEY,
+    value text        NOT NULL
+);
+
 -- Keep the new tables closed to Supabase's public REST API, like every other table.
 ALTER TABLE notification_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE push_devices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE api_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE push_subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 
 COMMIT;

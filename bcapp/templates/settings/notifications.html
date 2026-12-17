@@ -1,21 +1,35 @@
 {% extends "layout.html" %}
-{% from "partials/macros.html" import icon, page_header, csrf %}
+{% from "partials/macros.html" import icon, page_header, csrf, badge %}
 {% block title %}Notification settings{% endblock %}
 {% block content %}
 {{ page_header("Notification settings", "Choose which updates are sent as push notifications to your phone. Every update still appears in your Notifications inbox.", "Push notifications") }}
 
-{% if not devices %}
-<section class="app-promo">
-  <span class="push-icon">{{ icon('phone', 20) }}</span>
-  <div><b>Get updates on your phone</b>
-    <p>Install the BarangayConnect app for Android or iPhone and sign in with the same account. Your phone will get push notifications for the updates you turn on below.</p></div>
+<section class="panel" data-push-panel data-vapid-key="{{ vapid_public_key }}"
+         data-subscribe-url="{{ url_for('settings.subscribe') }}" data-unsubscribe-url="{{ url_for('settings.unsubscribe') }}">
+  <div class="panel-heading"><div><h2>This device</h2><p>Notifications arrive even when BarangayConnect is closed.</p></div>
+    <span data-push-badge>{{ badge('Checking…', 'neutral') }}</span></div>
+  <div class="push-state">
+    <span class="push-icon solid">{{ icon('phone', 24) }}</span>
+    <div class="push-copy">
+      <p data-push-msg="checking">Checking whether this device can get notifications…</p>
+      <p data-push-msg="off" hidden>Push notifications are off on this device. Turn them on and allow notifications when your phone asks.</p>
+      <p data-push-msg="on" hidden>Push notifications are on for this device.</p>
+      <p data-push-msg="denied" hidden>Notifications are blocked for BarangayConnect. Allow them in your phone's settings, then reload this page.</p>
+      <p data-push-msg="ios" hidden>On iPhone, first add BarangayConnect to your home screen: tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>. Open it from the home screen and come back here. (Needs iOS 16.4 or later.)</p>
+      <p data-push-msg="unsupported" hidden>This browser can't receive notifications. {% if android_app_url %}On Android, <a href="{{ android_app_url }}">install the BarangayConnect app</a>.{% else %}On Android, use the BarangayConnect app or Chrome.{% endif %}</p>
+      <p data-push-msg="error" hidden>Something went wrong while turning on notifications. Check your connection and try again.</p>
+    </div>
+    <div class="push-actions">
+      <button class="primary" type="button" data-push-on hidden>{{ icon('bell') }} Turn on push notifications</button>
+      <button class="secondary" type="button" data-push-off hidden>Turn off on this device</button>
+    </div>
+  </div>
 </section>
-{% endif %}
 
 <form class="panel notify-settings" method="post">{{ csrf() }}
   <div class="panel-heading"><div><h2>What to send to my phone</h2><p>Turn off anything you only want to see in the inbox.</p></div></div>
   <label class="setting-row master">
-    <span><b>Push notifications</b><small>Master switch for every phone you signed in on.</small></span>
+    <span><b>Push notifications</b><small>Master switch for every phone you use.</small></span>
     <span class="form-check form-switch"><input class="form-check-input" type="checkbox" role="switch" name="push_enabled" value="1" {{ 'checked' if st.push_enabled }} data-master-switch></span>
   </label>
   <div data-category-list>
@@ -34,18 +48,19 @@
 </form>
 
 <section class="panel">
-  <div class="panel-heading"><div><h2>My phones</h2><p>Phones signed in to the BarangayConnect app with this account.</p></div></div>
+  <div class="panel-heading"><div><h2>My phones</h2><p>Phones that get push notifications for this account.</p></div></div>
   {% for d in devices %}
+  {% set web = d.platform == 'web' %}
   <div class="device-row">
     <span class="push-icon">{{ icon('phone', 18) }}</span>
-    <div><b>{{ d.device or (d.platform or 'Phone')|capitalize }}</b><small>Added {{ d.created_at|d }}{% if d.last_sent_at %} · last notification {{ d.last_sent_at|dt }}{% endif %}</small></div>
-    <form method="post" action="{{ url_for('settings.remove_device', device_id=d.id) }}">{{ csrf() }}
+    <div><b>{{ d.device or 'Phone' }}</b><small>{{ 'Website on home screen' if web else 'Android app' }} · added {{ d.created_at|d }}{% if d.last_sent_at %} · last notification {{ d.last_sent_at|dt }}{% endif %}</small></div>
+    <form method="post" action="{{ url_for('settings.remove_device', kind='web' if web else 'app', device_id=d.id) }}">{{ csrf() }}
       <button class="secondary" type="submit">Remove</button></form>
   </div>
   {% else %}
-  <p class="device-empty">No phones yet.</p>
+  <p class="device-empty">No phones yet. Turn on push notifications above on each phone you use{% if android_app_url %}, or <a href="{{ android_app_url }}">install the Android app</a>{% endif %}.</p>
   {% endfor %}
-  {% if devices and push_ready %}
+  {% if devices %}
   <form class="push-test" method="post" action="{{ url_for('settings.test_push') }}">{{ csrf() }}
     <button class="link-button" type="submit">{{ icon('bell', 16) }} Send a test notification to my phones</button>
   </form>
