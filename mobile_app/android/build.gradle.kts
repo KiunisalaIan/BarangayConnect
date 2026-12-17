@@ -22,3 +22,10 @@ subprojects {
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
+
+// The release "lint vital" check crashes inside a plugin's Java sources
+// (NoSuchMethodError in Android lint), which stops the APK build. It only
+// reports warnings, so skip it; `flutter analyze` still checks our Dart code.
+subprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
