@@ -42,11 +42,19 @@ def create_app(config_overrides=None):
     def load_user(user_id):
         return db.session.get(models.User, int(user_id))
 
-    from .views import admin, auth, drives, main, matching, reports, requests, resources
-    for bp in (auth.bp, main.bp, requests.bp, resources.bp, drives.bp, matching.bp, reports.bp, admin.bp):
+    @login_manager.request_loader
+    def load_user_from_token(req):
+        # The mobile app signs in with a bearer token, only on /api/ routes.
+        if not req.path.startswith("/api/"):
+            return None
+        from .views.api import user_from_token
+        return user_from_token(req.headers.get("Authorization", ""))
+
+    from .views import admin, api, auth, drives, main, matching, reports, requests, resources
+    for bp in (auth.bp, main.bp, requests.bp, resources.bp, drives.bp, matching.bp, reports.bp, admin.bp, api.bp):
         app.register_blueprint(bp)
 
-    from . import cli, template_helpers
+    from . import cli, push, template_helpers  # noqa: F401  (push registers its commit hooks)
     cli.register(app)
     template_helpers.register(app)
     _auto_setup(app)

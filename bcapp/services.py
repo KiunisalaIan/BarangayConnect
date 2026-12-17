@@ -64,10 +64,15 @@ def audit(action, entity=None, details="", actor=None):
     ))
 
 
-def notify(user, title, message, link=None, icon="bell"):
+def notify(user, title, message, link=None, icon="bell", category=None):
+    """In-app notification. For residents, `category` (a key of NOTIFY_CATEGORIES) also sends a phone
+    alert after the transaction commits, if their notification settings allow it."""
     if user is None:
         return
-    db.session.add(Notification(user_id=user.id, title=title, message=message, link=link, icon=icon))
+    db.session.add(Notification(user_id=user.id, title=title, message=message, link=link, icon=icon,
+                                category=category))
+    from .push import queue
+    queue(user, title, message, link, category)
 
 
 def notify_role(role, title, message, link=None, icon="bell"):

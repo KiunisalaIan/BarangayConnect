@@ -76,3 +76,7 @@ class Config:
     AUTO_SETUP = os.environ.get("AUTO_SETUP", "1") == "1"
     SEED_DEMO = os.environ.get("SEED_DEMO") == "1"
     BARANGAY_NAME = "Barangay Gusa"
+    # Push notifications for the resident app (Firebase Cloud Messaging). The service account JSON from
+    # Firebase console > Project settings > Service accounts, pasted as is or base64-encoded.
+    # Without it the app still works; phones just get no push notifications.
+    FIREBASE_SERVICE_ACCOUNT = os.environ.get("FIREBASE_SERVICE_ACCOUNT", "")

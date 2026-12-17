@@ -94,6 +94,31 @@ Uploads are capped at 4 MB per request because Vercel limits request bodies to 4
 Dependencies are listed only in `requirements.txt`. Don't add a `pyproject.toml`: Vercel installs dependencies from it
 instead of `requirements.txt` when both exist.
 
+## API for the mobile app
+
+The website is unchanged. `/api/v1` (`bcapp/views/api.py`) adds JSON routes for a resident mobile app, using the
+same rules as the website (sign up, filing, timeline, drives). Residents only; staff keep using the website.
+
+Sign in with `POST /api/v1/auth/login` (`account`, `password`, `device`) and send the returned token as
+`Authorization: Bearer <token>`. Tokens work only on `/api/` routes, are stored as SHA-256 hashes, and are revoked
+on sign-out, password change or when an account is disabled.
+
+| Route | What it does |
+| --- | --- |
+| `GET /meta` | Barangay name, purok count, request and notification categories (no sign-in) |
+| `POST /auth/register`, `/auth/login`, `/auth/logout` | Sign up (multipart, same fields as the website), sign in, sign out |
+| `GET /me`, `GET /dashboard` | Profile; dashboard counts, recent requests and drives |
+| `GET/POST /requests`, `GET /requests/<ref>` | List, file (multipart with evidence), detail with timeline |
+| `POST /requests/<ref>/acknowledge`, `/cancel` | Confirm receipt; withdraw (with a reason) before the captain decides |
+| `GET /drives` | Donation drives for the resident's purok |
+| `GET /notifications`, `POST /notifications/<id>/read`, `/notifications/read-all` | Inbox |
+| `GET/PUT /settings/notifications` | Which updates reach the phone, quiet hours (9 PM to 6 AM) |
+| `POST/DELETE /devices`, `POST /devices/test` | Register a phone's push token; send a test push |
+
+Push notifications (optional, free): create a Firebase project, then Service accounts → *Generate new private key*
+and paste the JSON into the Vercel variable `FIREBASE_SERVICE_ACCOUNT`. Pushes go out after the database commit, only
+to residents, and follow their settings (`bcapp/push.py`). Without the variable the API works and sends no pushes.
+
 ## Code map
 
 | Path | What it holds |
@@ -104,6 +129,7 @@ instead of `requirements.txt` when both exist.
 | `bcapp/views/requests.py` | Filing and every workflow action, with role and order checks |
 | `bcapp/views/resources.py` | Provider listings, barangay stock, provider accept/decline/handover |
 | `bcapp/views/drives.py` | Donation drive announcements for selected puroks |
+| `bcapp/views/api.py`, `bcapp/push.py` | JSON API for the resident mobile app, and its push notifications |
 | `migrations/` | SQL for each schema change, for running by hand in Supabase when `AUTO_SETUP=0` |
 | `bcapp/views/admin.py`, `reports.py` | Accounts, verification, reports, CSV export, audit log |
 | `bcapp/storage.py` | Local (dev), private Supabase Storage, or private Vercel Blob |
