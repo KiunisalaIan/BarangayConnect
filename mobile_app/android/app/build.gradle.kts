@@ -21,7 +21,8 @@ val keyProperties = Properties().apply {
 
 android {
     namespace = "app.barangayconnect.barangayconnect_resident"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications and androidx.core 1.19 need API 37 to compile against (targetSdk is unchanged).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
