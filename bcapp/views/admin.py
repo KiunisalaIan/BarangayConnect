@@ -114,7 +114,7 @@ def verify(uid):
     audit("Verified account" if decision == "verified" else "Rejected account", user, note)
     notify(user, "Account verified" if decision == "verified" else "Account not verified",
            "You can now use all BarangayConnect services." if decision == "verified" else f"Reason: {note}",
-           url_for("main.dashboard"), "shield")
+           url_for("main.dashboard"), "shield", category="account")
     db.session.commit()
     flash(f"{user.full_name} marked {decision}.", "success")
     return redirect(url_for("admin.verification"))

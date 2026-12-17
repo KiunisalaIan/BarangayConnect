@@ -19,6 +19,32 @@ def favicon():
     return send_from_directory(os.path.join(current_app.root_path, "..", "public"), "favicon.svg")
 
 
+@bp.route("/manifest.webmanifest")
+def manifest():
+    # Vercel's CDN serves these from public/ in production; these routes serve them locally.
+    from flask import send_from_directory, current_app
+    import os
+    return send_from_directory(os.path.join(current_app.root_path, "..", "public"), "manifest.webmanifest",
+                               mimetype="application/manifest+json")
+
+
+@bp.route("/sw.js")
+def service_worker():
+    from flask import send_from_directory, current_app
+    import os
+    resp = send_from_directory(os.path.join(current_app.root_path, "..", "public"), "sw.js",
+                               mimetype="application/javascript")
+    resp.cache_control.no_cache = True
+    return resp
+
+
+@bp.route("/offline.html")
+def offline():
+    from flask import send_from_directory, current_app
+    import os
+    return send_from_directory(os.path.join(current_app.root_path, "..", "public"), "offline.html")
+
+
 @bp.route("/")
 def home():
     if current_user.is_authenticated:

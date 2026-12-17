@@ -60,6 +60,60 @@ def logout():
     return redirect(url_for("auth.login"))
 
 
+def register_account(kind, form, files):
+    """Self-registration shared by the website and the mobile app. Returns (user, errors);
+    on success the user, document and audit entry are added and committed."""
+    errors = []
+    name = (form.get("full_name") or "").strip()
+    email = (form.get("email") or "").strip().lower()
+    pw = form.get("password") or ""
+    if not name or not email or not form.get("mobile"):
+        errors.append("Fill in every required field.")
+    if len(pw) < 8:
+        errors.append("Use a password of at least 8 characters.")
+    if pw != form.get("password2"):
+        errors.append("The two passwords do not match.")
+    if email and User.query.filter(func.lower(User.email) == email).first():
+        errors.append("An account with this email already exists.")
+    if not form.get("consent"):
+        errors.append("Please confirm the information is true and accept the privacy policy.")
+    try:
+        purok = int(form.get("purok") or 0)
+    except ValueError:
+        purok = 0
+    if kind == RESIDENT and not 1 <= purok <= PUROK_COUNT:
+        errors.append("Choose your purok.")
+    doc = files.get("document")
+    if not doc or not doc.filename:
+        errors.append("Attach a verification document.")
+    if errors:
+        return None, errors
+    user = User(account_id=temp_id(), role=kind, full_name=name, email=email,
+                mobile=form.get("mobile"), address=form.get("address"),
+                purok=purok if kind == RESIDENT else None,
+                org_type=form.get("org_type") if kind == PROVIDER else None,
+                contact_person=form.get("contact_person") if kind == PROVIDER else None,
+                coverage=form.get("coverage") if kind == PROVIDER else None,
+                status="pending")
+    user.set_password(pw)
+    db.session.add(user)
+    db.session.flush()
+    assign_account_id(user)
+    try:
+        key, fname, ctype, size = store_upload(doc, f"accounts/{user.account_id}")
+    except StorageError as e:
+        db.session.rollback()
+        return None, [str(e)]
+    db.session.add(Attachment(user_id=user.id, kind="verification", filename=fname,
+                              storage_key=key, content_type=ctype, size=size, uploaded_by_id=user.id))
+    audit("Registered account", user, f"{user.role_label} self-registration", actor=user)
+    notify_role("secretary", "New account to verify",
+                f"{user.full_name} registered as {user.role_label.lower()}.",
+                url_for("admin.verification"), "shield")
+    db.session.commit()
+    return user, []
+
+
 @bp.route("/register", methods=["GET", "POST"])
 def register():
     kind = request.values.get("type", RESIDENT)
@@ -67,53 +121,9 @@ def register():
         kind = RESIDENT
     form = request.form
     if request.method == "POST":
-        errors = []
-        name = (form.get("full_name") or "").strip()
-        email = (form.get("email") or "").strip().lower()
-        pw = form.get("password") or ""
-        if not name or not email or not form.get("mobile"):
-            errors.append("Fill in every required field.")
-        if len(pw) < 8:
-            errors.append("Use a password of at least 8 characters.")
-        if pw != form.get("password2"):
-            errors.append("The two passwords do not match.")
-        if User.query.filter(func.lower(User.email) == email).first():
-            errors.append("An account with this email already exists.")
-        if not form.get("consent"):
-            errors.append("Please confirm the information is true and accept the privacy policy.")
-        purok = form.get("purok", type=int)
-        if kind == RESIDENT and not (purok and 1 <= purok <= PUROK_COUNT):
-            errors.append("Choose your purok.")
-        doc = request.files.get("document")
-        if not doc or not doc.filename:
-            errors.append("Attach a verification document.")
-        if not errors:
-            user = User(account_id=temp_id(), role=kind, full_name=name, email=email,
-                        mobile=form.get("mobile"), address=form.get("address"),
-                        purok=purok if kind == RESIDENT else None,
-                        org_type=form.get("org_type") if kind == PROVIDER else None,
-                        contact_person=form.get("contact_person") if kind == PROVIDER else None,
-                        coverage=form.get("coverage") if kind == PROVIDER else None,
-                        status="pending")
-            user.set_password(pw)
-            db.session.add(user)
-            db.session.flush()
-            assign_account_id(user)
-            try:
-                key, fname, ctype, size = store_upload(doc, f"accounts/{user.account_id}")
-            except StorageError as e:
-                db.session.rollback()
-                errors.append(str(e))
-            else:
-                db.session.add(Attachment(user_id=user.id, kind="verification", filename=fname,
-                                          storage_key=key, content_type=ctype, size=size,
-                                          uploaded_by_id=user.id))
-                audit("Registered account", user, f"{user.role_label} self-registration", actor=user)
-                notify_role("secretary", "New account to verify",
-                            f"{user.full_name} registered as {user.role_label.lower()}.",
-                            url_for("admin.verification"), "shield")
-                db.session.commit()
-                return render_template("auth/registered.html", user=user)
+        user, errors = register_account(kind, form, request.files)
+        if user:
+            return render_template("auth/registered.html", user=user)
         for e in errors:
             flash(e, "danger")
     return render_template("auth/register.html", kind=kind, form=form)
@@ -152,6 +162,9 @@ def change_password():
         else:
             current_user.set_password(pw)
             current_user.must_change_password = False
+            # Sign the mobile app out everywhere: it signed in with the old password.
+            from ..models import ApiToken
+            ApiToken.query.filter_by(user_id=current_user.id).delete(synchronize_session=False)
             audit("Changed own password", current_user)
             db.session.commit()
             flash("Password changed.", "success")
@@ -163,6 +176,7 @@ def change_password():
 def require_password_change():
     """Accounts with a temporary password can do nothing else until they choose their own."""
     if (current_user.is_authenticated and current_user.must_change_password
+            and request.blueprint != "api"  # the mobile API answers in JSON (see views/api.py)
             and request.endpoint not in ("auth.change_password", "auth.logout", "static", "main.favicon")):
         return redirect(url_for("auth.change_password"))
     return None

@@ -37,3 +37,120 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 });
+
+// Notification settings: category switches mean nothing while the master switch is off.
+document.addEventListener("DOMContentLoaded", () => {
+  const master = document.querySelector("[data-master-switch]");
+  const list = document.querySelector("[data-category-list]");
+  if (!master || !list) return;
+  const sync = () => list.classList.toggle("is-off", !master.checked);
+  master.addEventListener("change", sync);
+  sync();
+});
+// ------------------------------------------------------------- web push (iPhone residents)
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+}
+
+const csrfToken = () => (document.querySelector("input[name=csrf_token]") || {}).value || "";
+const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+// Install banner for residents on phones: iPhone gets "Add to Home Screen" (the free way to get push there),
+// Android gets the app link when the barangay has set one.
+(() => {
+  const banner = document.querySelector("[data-install-banner]");
+  if (!banner || isStandalone() || localStorage.getItem("bc-install-dismissed")) return;
+  const ua = navigator.userAgent;
+  if (isIOS() && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua)) {
+    banner.querySelector("[data-install-ios]").hidden = false;
+    banner.hidden = false;
+  } else if (/Android/.test(ua) && banner.dataset.androidUrl) {
+    banner.querySelector("[data-install-android]").hidden = false;
+    banner.querySelector("[data-install-android-link]").hidden = false;
+    banner.hidden = false;
+  }
+  banner.querySelector("[data-install-dismiss]").addEventListener("click", () => {
+    localStorage.setItem("bc-install-dismissed", "1");
+    banner.hidden = true;
+  });
+})();
+
+// Notification settings: turn web push on/off for this device.
+(() => {
+  const panel = document.querySelector("[data-push-panel]");
+  if (!panel) return;
+  const onBtn = panel.querySelector("[data-push-on]");
+  const offBtn = panel.querySelector("[data-push-off]");
+  const badge = panel.querySelector("[data-push-badge]");
+  const BADGES = { on: ["On", "green"], off: ["Off", "neutral"], denied: ["Blocked", "red"], ios: ["Add to home screen", "amber"],
+                   unsupported: ["Not available", "neutral"], error: ["Error", "red"], checking: ["Checking…", "neutral"] };
+  const show = (state) => {
+    panel.querySelectorAll("[data-push-msg]").forEach((p) => (p.hidden = p.dataset.pushMsg !== state));
+    onBtn.hidden = !(state === "off" || state === "error");
+    offBtn.hidden = state !== "on";
+    const [text, tone] = BADGES[state];
+    badge.innerHTML = `<span class="bc-badge ${tone}"><i></i>${text}</span>`;
+  };
+  const keyBytes = (b64) => {
+    const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  };
+  const post = (url, body) => fetch(url, {
+    method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+    body: JSON.stringify(body),
+  }).then((r) => { if (!r.ok) throw new Error(r.status); return r; });
+
+  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  if (!supported) { show(isIOS() && !isStandalone() ? "ios" : "unsupported"); return; }
+  if (Notification.permission === "denied") { show("denied"); return; }
+
+  const refresh = async () => {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub && Notification.permission === "granted") {
+      await post(panel.dataset.subscribeUrl, sub.toJSON()).catch(() => {});  // keep the server copy current
+      show("on");
+    } else {
+      show("off");
+    }
+  };
+
+  onBtn.addEventListener("click", async () => {
+    onBtn.disabled = true;
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") { show(perm === "denied" ? "denied" : "off"); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: keyBytes(panel.dataset.vapidKey),
+      });
+      await post(panel.dataset.subscribeUrl, sub.toJSON());
+      location.reload();  // shows the device in the list and the test button
+    } catch (e) {
+      show("error");
+    } finally {
+      onBtn.disabled = false;
+    }
+  });
+
+  offBtn.addEventListener("click", async () => {
+    offBtn.disabled = true;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await post(panel.dataset.unsubscribeUrl, { endpoint: sub.endpoint }).catch(() => {});
+        await sub.unsubscribe();
+      }
+      location.reload();
+    } finally {
+      offBtn.disabled = false;
+    }
+  });
+
+  if (Notification.permission === "default" && !isStandalone() && isIOS()) { show("ios"); return; }
+  refresh().catch(() => show("error"));
+})();

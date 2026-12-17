@@ -1,0 +1,2 @@
+# The Flutter app is built separately; keep it out of the Vercel deployment.
+mobile_app/

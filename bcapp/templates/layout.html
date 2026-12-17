@@ -39,9 +39,31 @@
       <a class="icon-button {{ 'active' if request.endpoint == 'main.notifications' }}" href="{{ url_for('main.notifications') }}" aria-label="Notifications">
         {{ icon('bell') }}{% if unread_notifications %}<i></i>{% endif %}
       </a>
-      <span class="top-avatar" title="{{ current_user.full_name }} · {{ current_user.account_id }}">{{ current_user.initials }}</span>
+      <div class="dropdown">
+        <button class="top-avatar" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Account menu" title="{{ current_user.full_name }} · {{ current_user.account_id }}">{{ current_user.initials }}</button>
+        <div class="dropdown-menu dropdown-menu-end account-menu">
+          <div class="account-who"><b>{{ current_user.full_name }}</b><small>{{ current_user.role_label }} · {{ current_user.account_id }}</small></div>
+          {% if current_user.role == 'resident' %}<a class="dropdown-item" href="{{ url_for('settings.notifications') }}">{{ icon('settings', 16) }} Notification settings</a>{% endif %}
+          <a class="dropdown-item" href="{{ url_for('auth.change_password') }}">{{ icon('shield', 16) }} Change password</a>
+          <form method="post" action="{{ url_for('auth.logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="dropdown-item" type="submit">{{ icon('logout', 16) }} Sign out</button>
+          </form>
+        </div>
+      </div>
     </header>
     <div class="page">
+      {% if current_user.role == 'resident' %}
+      {# Phones only: iPhone gets "Add to Home Screen" (free push), Android gets the app link when there is one. #}
+      <section class="install-banner" data-install-banner data-android-url="{{ android_app_url }}" hidden>
+        <span class="install-icon">{{ icon('phone', 22) }}</span>
+        <div><b>Get updates on your phone</b>
+          <p data-install-ios hidden>Tap <b>Share</b> in Safari, then <b>Add to Home Screen</b>. Open BarangayConnect from your home screen and turn on notifications in Notification settings.</p>
+          <p data-install-android hidden>Install the BarangayConnect app for Android to get push notifications about your requests.</p></div>
+        <a class="primary" data-install-android-link hidden href="{{ android_app_url or '#' }}">Get the app</a>
+        <button class="install-close" type="button" data-install-dismiss aria-label="Dismiss">&times;</button>
+      </section>
+      {% endif %}
       {{ flashes() }}
       {% block content %}{% endblock %}
     </div>

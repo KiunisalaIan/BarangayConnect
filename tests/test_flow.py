@@ -63,7 +63,7 @@ def req(ref):
 
 def test_every_page_renders_for_every_role(app):
     pages = {
-        m.RESIDENT: ["/dashboard", "/requests/", "/requests/new", "/notifications"],
+        m.RESIDENT: ["/dashboard", "/requests/", "/requests/new", "/notifications", "/settings/notifications"],
         m.PROVIDER: ["/dashboard", "/resources/", "/resources/new", "/resources/matches", "/notifications"],
         m.KAGAWAD: ["/dashboard", "/requests/", "/requests/new", "/notifications"],
         m.SECRETARY: ["/dashboard", "/requests/", "/requests/new", "/admin/verification", "/reports/", "/reports/requests.csv"],

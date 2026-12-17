@@ -71,7 +71,7 @@ def new():
             if picked and len(picked) < m.PUROK_COUNT:
                 residents = residents.filter(User.purok.in_(sorted(picked)))
             for r in residents.all():
-                notify(r, "Donation drive in your purok", f"{title} ({when}).", link, "megaphone")
+                notify(r, "Donation drive in your purok", f"{title} ({when}).", link, "megaphone", category="drives")
             for p in User.query.filter_by(role=m.PROVIDER, status="verified").all():
                 notify(p, "New donation drive", f"{title} for {drive.puroks} ({when}).", link, "megaphone")
             db.session.commit()
