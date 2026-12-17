@@ -94,23 +94,21 @@ Uploads are capped at 4 MB per request because Vercel limits request bodies to 4
 Dependencies are listed only in `requirements.txt`. Don't add a `pyproject.toml`: Vercel installs dependencies from it
 instead of `requirements.txt` when both exist.
 
-## Resident mobile app
+## Resident mobile app (Flutter)
 
-Residents install BarangayConnect on their phone from the website itself; there is no app store build.
-It is the same site (same theme, sign up, login and dashboard) running as an installable web app.
+`mobile_app/` is the resident app for Android and iPhone, written in Flutter. Same theme, sign up, sign in and
+dashboard as the website, plus **Notification settings** and real push notifications. It talks to this Flask app
+through a JSON API at `/api/v1` (`bcapp/views/api.py`), so there is still one backend and one database.
 
-- **Android (Chrome):** open the site, sign in, tap **Install** on the banner (or browser menu → *Install app*).
-- **iPhone (iOS 16.4+):** open the site in Safari → **Share** → **Add to Home Screen**, then open it from the home screen.
-  Apple only allows phone alerts for sites added to the home screen.
-- In the app: avatar menu (or Notifications → Settings) → **Notification settings** → *Turn on phone alerts*.
-  Residents choose which updates buzz their phone (request progress, captain's decision, release and handover,
-  donation drives, account) and can set quiet hours (9 PM to 6 AM). The in-app inbox always keeps every update.
-- The installed app is for residents only: staff and donor accounts signed in there are asked to use the website.
-  Registering from the app creates a resident account.
+- Residents only: staff and donor accounts are told to use the website. Sign-up from the app creates a resident.
+- Push goes through Firebase Cloud Messaging (`bcapp/push.py`), after the database commit, only for the categories
+  the resident left on (request progress, captain's decision, release and handover, donation drives, account),
+  and not during quiet hours (9 PM to 6 AM) if they turned those on. The inbox always keeps every update.
+- Residents can also change these settings on the website (avatar menu → Notification settings).
 
-Phone alerts use standard web push. The key pair is created on first use and stored in `app_settings`; to manage
-it yourself set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (base64url, raw P-256) and optionally `VAPID_SUBJECT`
-(`mailto:` or `https:` contact) in Vercel. Changing the keys means every phone has to turn alerts on again.
+Server setup for push: in Firebase console → Project settings → Service accounts → *Generate new private key*,
+then paste the whole JSON into a Vercel environment variable `FIREBASE_SERVICE_ACCOUNT` and redeploy. Without it
+the app works but phones get no push. Building and publishing the app: see [mobile_app/README.md](mobile_app/README.md).
 
 ## Code map
 
@@ -122,8 +120,9 @@ it yourself set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (base64url, raw P-256) a
 | `bcapp/views/requests.py` | Filing and every workflow action, with role and order checks |
 | `bcapp/views/resources.py` | Provider listings, barangay stock, provider accept/decline/handover |
 | `bcapp/views/drives.py` | Donation drive announcements for selected puroks |
-| `bcapp/views/mobile.py`, `bcapp/push.py` | Resident mobile app: install, notification settings, phone alerts |
-| `public/manifest.webmanifest`, `public/sw.js` | App manifest and service worker (served at the site root) |
+| `bcapp/views/api.py` | JSON API for the resident mobile app (token sign-in, residents only) |
+| `bcapp/push.py`, `bcapp/views/settings.py` | Push notifications (Firebase) and resident notification settings |
+| `mobile_app/` | Flutter resident app for Android and iPhone |
 | `migrations/` | SQL for each schema change, for running by hand in Supabase when `AUTO_SETUP=0` |
 | `bcapp/views/admin.py`, `reports.py` | Accounts, verification, reports, CSV export, audit log |
 | `bcapp/storage.py` | Local (dev), private Supabase Storage, or private Vercel Blob |
