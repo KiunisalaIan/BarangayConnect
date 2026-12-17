@@ -17,6 +17,7 @@ NAV = {
         ("My requests", "file", "requests.index", {}),
         ("Donation drives", "megaphone", "drives.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
+        ("Notification settings", "settings", "settings.notifications", {}),
     ],
     m.PROVIDER: [
         ("Dashboard", "home", "main.dashboard", {}),
@@ -106,6 +107,7 @@ def register(app):
             "M": m,
             "barangay_name": current_app.config["BARANGAY_NAME"],
             "now_local": datetime.now(MANILA),
+            "android_app_url": current_app.config.get("ANDROID_APP_URL", ""),
         }
         if current_user.is_authenticated:
             ctx["nav_items"] = NAV.get(current_user.role, [])

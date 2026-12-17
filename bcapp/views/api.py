@@ -3,7 +3,7 @@
 Residents only. The app signs in with POST /api/v1/auth/login and sends the returned token as
 `Authorization: Bearer <token>` on every other call. Business rules are shared with the website:
 registration (auth.register_account), filing (requests.request_field_errors / create_request),
-the request timeline and drives. The website itself does not use these routes.
+the request timeline, drives and notification settings.
 """
 import hashlib
 import secrets
@@ -310,21 +310,6 @@ def read_all():
     return jsonify(ok=True, unread=0)
 
 
-def settings_for(user):
-    return db.session.get(m.NotificationSetting, user.id) or m.NotificationSetting(
-        user_id=user.id, push_enabled=True, muted="", quiet_hours=False)
-
-
-def save_settings(user, push_enabled, categories_on, quiet_hours):
-    st = settings_for(user)
-    st.push_enabled = bool(push_enabled)
-    st.muted = ",".join(k for k in m.NOTIFY_CATEGORIES if k not in set(categories_on))
-    st.quiet_hours = bool(quiet_hours)
-    st = db.session.merge(st)
-    db.session.commit()
-    return st
-
-
 def settings_json(st):
     return {"push_enabled": st.push_enabled, "quiet_hours": st.quiet_hours,
             "categories": {k: k not in st.muted_set for k in m.NOTIFY_CATEGORIES},
@@ -333,6 +318,7 @@ def settings_json(st):
 
 @bp.route("/settings/notifications", methods=["GET", "PUT"])
 def notification_settings():
+    from .settings import save_settings, settings_for
     if request.method == "GET":
         return jsonify(settings=settings_json(settings_for(current_user)))
     body = request.get_json(silent=True) or {}
