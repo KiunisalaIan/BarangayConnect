@@ -76,7 +76,7 @@ class Config:
     AUTO_SETUP = os.environ.get("AUTO_SETUP", "1") == "1"
     SEED_DEMO = os.environ.get("SEED_DEMO") == "1"
     BARANGAY_NAME = "Barangay Gusa"
-    # Web push for the resident mobile app. Optional: without them the app makes and stores its own pair.
-    VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
-    VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
-    VAPID_SUBJECT = os.environ.get("VAPID_SUBJECT", "")  # mailto: or https: contact for push services
+    # Push notifications for the resident app (Firebase Cloud Messaging). The service account JSON from
+    # Firebase console > Project settings > Service accounts, pasted as is or base64-encoded.
+    # Without it the app still works; phones just get no push notifications.
+    FIREBASE_SERVICE_ACCOUNT = os.environ.get("FIREBASE_SERVICE_ACCOUNT", "")

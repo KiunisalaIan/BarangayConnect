@@ -441,7 +441,7 @@ class Notification(db.Model):
 
 
 # Resident notification settings. key -> (label, description). Every notification still lands in the
-# in-app inbox; these settings decide which ones also buzz the resident's phone.
+# inbox; these settings decide which ones also send a push notification to the resident app.
 NOTIFY_CATEGORIES = {
     "request": ("Request progress", "Received, assigned to a kagawad, interviewed, evaluated, returned for review."),
     "decision": ("Captain's decision", "When your request is approved or not approved."),
@@ -471,33 +471,34 @@ class NotificationSetting(db.Model):
         return self.push_enabled and category not in self.muted_set
 
 
-class PushSubscription(db.Model):
-    """A phone or browser that agreed to receive web push for a user."""
+class PushDevice(db.Model):
+    """A phone with the resident app, registered for push through Firebase Cloud Messaging."""
 
-    __tablename__ = "push_subscriptions"
+    __tablename__ = "push_devices"
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
-    endpoint = db.Column(db.Text, nullable=False, unique=True)
-    p256dh = db.Column(db.String(200), nullable=False)
-    auth = db.Column(db.String(100), nullable=False)
+    token = db.Column(db.Text, nullable=False, unique=True)  # FCM registration token
+    platform = db.Column(db.String(20))  # android | ios
     device = db.Column(db.String(120))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    last_seen_at = db.Column(db.DateTime(timezone=True), default=utcnow)
     last_sent_at = db.Column(db.DateTime(timezone=True))
 
+
+class ApiToken(db.Model):
+    """Sign-in of the mobile app. Only a SHA-256 of the token is stored."""
+
+    __tablename__ = "api_tokens"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), nullable=False, unique=True)
+    device = db.Column(db.String(120))
+    created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
+    last_used_at = db.Column(db.DateTime(timezone=True))
+
     user = db.relationship("User", foreign_keys=[user_id])
-
-    def info(self):
-        return {"endpoint": self.endpoint, "keys": {"p256dh": self.p256dh, "auth": self.auth}}
-
-
-class AppSetting(db.Model):
-    """Small key/value store for values the app creates for itself (the web push key pair)."""
-
-    __tablename__ = "app_settings"
-
-    key = db.Column(db.String(60), primary_key=True)
-    value = db.Column(db.Text, nullable=False)
 
 
 class AuditLog(db.Model):
@@ -533,7 +534,7 @@ def _no_audit_delete(mapper, connection, target):
 # Supabase publishes the public schema through its REST API. Turning on row level security with no
 # policies closes that door: only this app's own database login (the table owner) can read the tables.
 RLS_TABLES = ("users", "requests", "attachments", "resources", "matches", "notifications", "audit_logs",
-              "donation_drives", "notification_settings", "push_subscriptions", "app_settings")
+              "donation_drives", "notification_settings", "push_devices", "api_tokens")
 RLS_SQL = "".join(f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;\n" for t in RLS_TABLES)
 
 # Columns added after the first release. create_all() only creates missing tables, so existing

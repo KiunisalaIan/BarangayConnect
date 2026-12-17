@@ -78,6 +78,62 @@ def index():
 
 # -------------------------------------------------------------------- filing
 
+def request_field_errors(form, files):
+    """Checks shared by the website form and the mobile app."""
+    errors = []
+    try:
+        qty = int(form.get("quantity") or 0)
+    except ValueError:
+        qty = 0
+    if form.get("category") not in m.CATEGORIES:
+        errors.append("Choose a resource category.")
+    if not (form.get("item_name") or "").strip():
+        errors.append("Name the item needed.")
+    if qty < 1:
+        errors.append("Enter a quantity of 1 or more.")
+    if form.get("urgency") not in m.URGENCY:
+        errors.append("Choose an urgency level.")
+    if not (form.get("explanation") or "").strip():
+        errors.append("Explain why the item is needed.")
+    clearance = files.get("clearance")
+    if not (form.get("purok_clearance_no") or "").strip() and not (clearance and clearance.filename):
+        errors.append("Add the purok clearance number or upload the clearance.")
+    if not form.get("confirm"):
+        errors.append("Confirm the request is for donated physical items, not cash.")
+    return errors
+
+
+def create_request(u, resident, form, files):
+    """Add a validated request, its files, audit entries and notifications. Caller commits.
+    Raises StorageError if an upload is refused. Returns (request, duplicate_or_None)."""
+    on_behalf = u.id != resident.id
+    req = Req(ref=temp_id(), resident_id=resident.id, filed_by_id=u.id if on_behalf else None,
+              category=form["category"], item_name=form["item_name"].strip(), quantity=int(form["quantity"]),
+              unit=(form.get("unit") or "pcs").strip() or "pcs", urgency=form["urgency"],
+              explanation=form["explanation"].strip(), purok=resident.purok or int(form.get("purok") or 0),
+              purok_clearance_no=(form.get("purok_clearance_no") or "").strip() or None)
+    db.session.add(req)
+    db.session.flush()
+    assign_request_ref(req)
+    dup = find_duplicate(resident.id, req.category, req.item_name, exclude_id=req.id)
+    if dup:
+        req.duplicate_of_id = dup.id
+    attach(req, files.get("clearance"), "purok_clearance")
+    for f in files.getlist("documents"):
+        attach(req, f, "supporting")
+    detail = f"{req.category_label}: {req.item_name} x{req.quantity}"
+    if on_behalf:
+        detail += f" (filed by {u.full_name} for {resident.full_name})"
+    audit("Submitted request", req, detail)
+    if dup:
+        audit("Duplicate alert", req, f"Possible duplicate of {dup.ref}", actor=SYSTEM)
+    notify(resident, "Request received", f"{req.ref} was received. A kagawad will review it next.",
+           request_link(req), "file", category="request")
+    notify_role(m.KAGAWAD, "New request for intake",
+                f"{resident.full_name} (Purok {req.purok}) requested {req.item_name}.", request_link(req), "file")
+    return req, dup
+
+
 @bp.route("/new", methods=["GET", "POST"])
 @login_required
 def new():
@@ -115,58 +171,19 @@ def new():
                 elif resident.status != "verified":
                     errors.append("This resident's account isn't verified by the secretary, so no request can be "
                                   "filed for it. Verify the account first under Account verification.")
-        category = form.get("category")
-        qty = form.get("quantity", type=int)
-        if category not in m.CATEGORIES:
-            errors.append("Choose a resource category.")
-        if not (form.get("item_name") or "").strip():
-            errors.append("Name the item needed.")
-        if not qty or qty < 1:
-            errors.append("Enter a quantity of 1 or more.")
-        if form.get("urgency") not in m.URGENCY:
-            errors.append("Choose an urgency level.")
-        if not (form.get("explanation") or "").strip():
-            errors.append("Explain why the item is needed.")
-        if not (form.get("purok_clearance_no") or "").strip() and not request.files.get("clearance", None):
-            errors.append("Add the purok clearance number or upload the clearance.")
-        if not form.get("confirm"):
-            errors.append("Confirm the request is for donated physical items, not cash.")
-
+        errors += request_field_errors(form, request.files)
         if not errors:
             if resident.id is None:
                 db.session.add(resident)
                 db.session.flush()
                 assign_account_id(resident)
                 audit("Created walk-in resident", resident, f"Purok {resident.purok}")
-            req = Req(ref=temp_id(), resident_id=resident.id, filed_by_id=u.id if on_behalf else None,
-                      category=category, item_name=form["item_name"].strip(), quantity=qty,
-                      unit=(form.get("unit") or "pcs").strip(), urgency=form["urgency"],
-                      explanation=form["explanation"].strip(), purok=resident.purok or form.get("purok", type=int) or 0,
-                      purok_clearance_no=(form.get("purok_clearance_no") or "").strip() or None)
-            db.session.add(req)
-            db.session.flush()
-            assign_request_ref(req)
-            dup = find_duplicate(resident.id, category, req.item_name, exclude_id=req.id)
-            if dup:
-                req.duplicate_of_id = dup.id
             try:
-                attach(req, request.files.get("clearance"), "purok_clearance")
-                for f in request.files.getlist("documents"):
-                    attach(req, f, "supporting")
+                req, dup = create_request(u, resident, form, request.files)
             except StorageError as e:
                 db.session.rollback()
                 flash(str(e), "danger")
                 return render_template("requests/new.html", form=form, residents=residents, on_behalf=on_behalf)
-            detail = f"{req.category_label}: {req.item_name} x{req.quantity}"
-            if on_behalf:
-                detail += f" (filed by {u.full_name} for {resident.full_name})"
-            audit("Submitted request", req, detail)
-            if dup:
-                audit("Duplicate alert", req, f"Possible duplicate of {dup.ref}", actor=SYSTEM)
-            notify(resident, "Request received", f"{req.ref} was received. A kagawad will review it next.",
-                   request_link(req), "file", category="request")
-            notify_role(m.KAGAWAD, "New request for intake",
-                        f"{resident.full_name} (Purok {req.purok}) requested {req.item_name}.", request_link(req), "file")
             db.session.commit()
             return render_template("requests/submitted.html", req=req, dup=dup)
         for e in errors:
