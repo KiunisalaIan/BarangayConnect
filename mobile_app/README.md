@@ -19,28 +19,59 @@ my requests and request progress (withdraw, confirm receipt), donation drives, n
 
 Google Play is optional (one-time US$25). The free route above is fine for the pilot.
 
-### Keep the same signing key (recommended before sharing)
+### 1. Release signing key (clears "No release key")
 
-Android only installs an update over an app signed with the same key. Make one key once and save it as secrets:
+Android only installs an update over an app signed with the same key. Without one, every build gets a new
+throwaway key and residents must uninstall before each update. Make the key **once** on your computer:
 
-```bash
-keytool -genkey -v -keystore release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias barangayconnect
-base64 -w0 release.jks    # copy the output
-```
+1. You need `keytool`, which comes with Java. If Android Studio is installed it is already there:
+   - Windows: `"C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe"`
+   - Mac: `"/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/keytool"`
 
-GitHub → Settings → Secrets and variables → Actions: `ANDROID_KEYSTORE_BASE64` (the base64),
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`barangayconnect`), `ANDROID_KEY_PASSWORD`.
-Keep `release.jks` and the passwords somewhere safe; losing them means residents must reinstall.
+   Otherwise install the free Temurin JDK 17 from <https://adoptium.net> and use `keytool`.
+2. In a terminal (PowerShell on Windows), in a folder you will back up:
 
-## Turn on push notifications (free)
+   ```
+   keytool -genkeypair -v -keystore barangayconnect-release.jks -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 -alias barangayconnect
+   ```
 
-1. Create a project at <https://console.firebase.google.com> (Spark plan, free).
-2. *Add app → Android*, package name `app.barangayconnect.resident`. Download `google-services.json` and paste its
-   contents into the GitHub secret `GOOGLE_SERVICES_JSON`. Run the workflow again.
-3. Firebase → Project settings → Service accounts → *Generate new private key*. Paste the whole JSON into the
-   Vercel variable `FIREBASE_SERVICE_ACCOUNT` and redeploy.
-4. Install the app, sign in as a resident, avatar menu → Notification settings → *Turn on push notifications*,
-   then *Send a test notification*.
+   It asks for a password (at least 6 characters; remember it) and your name/organization (any values are fine).
+3. Copy the file as base64 text:
+   - Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\barangayconnect-release.jks")) | Set-Clipboard`
+   - Mac: `base64 -i barangayconnect-release.jks | pbcopy`
+4. GitHub → the repository → **Settings → Secrets and variables → Actions → New repository secret**:
+   - `ANDROID_KEYSTORE_BASE64`: paste the clipboard.
+   - `ANDROID_KEYSTORE_PASSWORD`: the password from step 2.
+
+   `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` are optional: they default to `barangayconnect` and the same password.
+5. Back up `barangayconnect-release.jks` and the password (e.g. a password manager or a private Drive folder).
+   **Never commit it.** If it is lost, every resident has to uninstall and reinstall the app.
+
+Phones that installed a build signed with the throwaway key must uninstall it once before installing the first
+build signed with this key. After that, updates install over the old version.
+
+### 2. Firebase (clears "GOOGLE_SERVICES_JSON is not set") and push notifications
+
+Free (Spark plan, no card needed).
+
+1. <https://console.firebase.google.com> → **Create a project** (e.g. "BarangayConnect"). Google Analytics is not needed.
+2. On the project page click the **Android** icon (*Add app*). Package name: `app.barangayconnect.resident`
+   (exactly). Nickname optional; leave the SHA-1 empty. **Register app**.
+3. **Download google-services.json**. Skip the remaining SDK steps (the app already has them).
+4. Open the file in a text editor, copy everything, and add the GitHub secret `GOOGLE_SERVICES_JSON` with it.
+5. Firebase → gear icon → **Project settings → Service accounts → Generate new private key**. A JSON file downloads.
+   This one is a password for sending pushes: keep it private and never commit it.
+6. Vercel → the barangayconnect project → **Settings → Environment Variables** → add `FIREBASE_SERVICE_ACCOUNT`
+   with the whole content of that file, for Production (and Preview if you test there). Save, then
+   **Deployments → ⋯ → Redeploy** the latest production deployment so it picks the variable up.
+
+### 3. Build and check
+
+1. GitHub → **Actions → Android app → Run workflow** (branch `master`).
+2. The run should show no warnings. Its "Release signing key" step prints the key's SHA-256 fingerprint and the
+   Firebase step prints your Firebase project id. A wrong paste stops the run with an error saying which secret to fix.
+3. Install the new APK, sign in as a resident, open Settings → Notification settings, allow notifications,
+   and tap *Send a test notification*.
 
 Without Firebase the app still works; residents just see updates in the Notifications inbox.
 

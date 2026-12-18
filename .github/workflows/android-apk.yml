@@ -6,8 +6,9 @@
 #   GOOGLE_SERVICES_JSON      contents of google-services.json from Firebase (turns on push notifications)
 #   ANDROID_KEYSTORE_BASE64   base64 of a release keystore (.jks); without it each build gets a throwaway key and
 #   ANDROID_KEYSTORE_PASSWORD residents must uninstall before installing a newer build
-#   ANDROID_KEY_ALIAS
-#   ANDROID_KEY_PASSWORD
+#   ANDROID_KEY_ALIAS         optional, default "barangayconnect"
+#   ANDROID_KEY_PASSWORD      optional, default = ANDROID_KEYSTORE_PASSWORD
+# Step-by-step setup: mobile_app/README.md.
 name: Android app
 
 on:
@@ -37,12 +38,24 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-            echo "Push notifications: on"
-          else
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
             echo "::warning::GOOGLE_SERVICES_JSON is not set; the app is built without push notifications."
+            exit 0
           fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          # Catch a wrong paste early: it must be JSON and be for this app's package name.
+          python3 - <<'PY'
+          import json, sys
+          try:
+              data = json.load(open("android/app/google-services.json"))
+          except ValueError:
+              sys.exit("::error::GOOGLE_SERVICES_JSON is not valid JSON. Paste the whole google-services.json file.")
+          names = [c["client_info"]["android_client_info"]["package_name"] for c in data.get("client", [])]
+          if "app.barangayconnect.resident" not in names:
+              sys.exit(f"::error::google-services.json is for {names}, not app.barangayconnect.resident. "
+                       "Add an Android app with that package name in Firebase and download its file.")
+          print("Push notifications: on (Firebase project " + data["project_info"]["project_id"] + ")")
+          PY
       - name: Release signing key
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -50,13 +63,25 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE" ]; then
-            printf '%s' "$KEYSTORE" | base64 -d > android/app/release.jks
-            printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
-              "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
-          else
+          if [ -z "$KEYSTORE" ]; then
             echo "::warning::No release key; the APK is signed with a throwaway debug key."
+            exit 0
           fi
+          KEY_ALIAS="${KEY_ALIAS:-barangayconnect}"
+          KEY_PASSWORD="${KEY_PASSWORD:-$STORE_PASSWORD}"   # same as the keystore password unless set
+          if [ -z "$STORE_PASSWORD" ]; then
+            echo "::error::ANDROID_KEYSTORE_PASSWORD is not set."; exit 1
+          fi
+          if ! printf '%s' "$KEYSTORE" | tr -d ' \r\n' | base64 -d > android/app/release.jks 2>/dev/null; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not valid base64. Copy the whole base64 text of the .jks file."; exit 1
+          fi
+          if ! keytool -list -keystore android/app/release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Can't open the key: check ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS ($KEY_ALIAS)."; exit 1
+          fi
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+          echo "Signed with the release key. Its fingerprint (the same on every build):"
+          keytool -list -keystore android/app/release.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" | grep -i sha-256 || true
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
