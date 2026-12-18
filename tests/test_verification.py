@@ -166,7 +166,12 @@ def test_verified_pledge_goes_to_delivery_check(app):
     sc.post(f"/resources/{res.id}/delivery", data={"decision": "accept", "quantity_received": 8})
     db.session.expire_all()
     res = db.session.get(m.Resource, res.id)
-    assert res.verification_status == "received" and res.quantity_available == 8
+    # The received sacks become barangay stock; the donor's listing keeps none.
+    assert res.verification_status == "received" and res.quantity_available == 0
+    stock = m.Resource.query.filter_by(provider_id=None, name="Rice sack 25kg").one()
+    assert stock.quantity_available == 8 and stock.is_food and stock.expiry_date == res.expiry_date
+    assert "Donation added to barangay stock" in titles(user(m.TREASURER))
+    assert "Rice sack 25kg" in login(app, user(m.TREASURER)).get("/resources/").data.decode()
     assert res.delivery_checked_by_id == user(m.SECRETARY).id and res.is_verified
     assert "Donation received" in titles(p1)
     assert "Rice sack 25kg" not in section("deliveries")
@@ -181,3 +186,21 @@ def test_reported_delivery_can_be_accepted_from_the_verify_page(app):
     r = sc.post(f"/requests/{r3.ref}/act/verify_delivery", data={"quantity_supplied": r3.quantity, "next": "verify"})
     assert r.headers["Location"].endswith("/resources/verify")
     assert req(r3.ref).status == m.ST_COMPLETED
+
+
+def test_received_donation_joins_matching_stock_item(app):
+    blanket = m.Resource.query.filter_by(provider_id=None, name="Blanket").one()
+    start = blanket.quantity_available
+    p1 = user(m.PROVIDER, 0)
+    pc = login(app, p1)
+    pc.post("/resources/new", data={"name": "blanket", "category": "relief", "quantity_available": 5, "unit": "PCS",
+                                    "item_kind": "nonfood",
+                                    "delivery_date": (date.today() + timedelta(days=1)).isoformat()})
+    res = m.Resource.query.filter_by(provider_id=p1.id, name="blanket").one()
+    tc = login(app, user(m.TREASURER))
+    tc.post(f"/resources/{res.id}/verify", data={"decision": "verify"})
+    tc.post(f"/resources/{res.id}/delivery", data={"decision": "accept", "quantity_received": 5})
+    db.session.expire_all()
+    assert db.session.get(m.Resource, blanket.id).quantity_available == start + 5
+    assert m.Resource.query.filter(m.Resource.provider_id.is_(None), db.func.lower(m.Resource.name) == "blanket").count() == 1
+    assert "Added donation to barangay stock" in [a.action for a in m.AuditLog.query.filter_by(entity_ref=f"RSC-{blanket.id:04d}")]
