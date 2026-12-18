@@ -1,0 +1,55 @@
+{% extends "layout.html" %}
+{% from "partials/macros.html" import icon, badge, page_header, csrf %}
+{% block title %}Verify donations{% endblock %}
+{% block content %}
+{{ page_header("Verify donations", "Donors' new pledges and deliveries wait here until a barangay official checks them. Unverified pledges can't be matched to requests.", "Donation verification") }}
+
+<section class="panel">
+  <div class="panel-heading"><div><h2>Deliveries to check</h2><p>Donors say these items reached the barangay. Verify what actually arrived.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Request</th><th>Donor</th><th>Reported</th><th>Reported on</th><th></th></tr></thead>
+    <tbody>
+    {% for x in deliveries %}
+      <tr><td><b>{{ x.request.item_name }}</b><br><small class="muted">{{ x.request.ref }} · Purok {{ x.request.purok }}</small></td>
+        <td>{{ x.provider.full_name }}{% if x.provider.is_simulated %} <span class="sim-tag">Simulated</span>{% endif %}<br><small class="muted">{{ x.resource.name }}</small></td>
+        <td><b>{{ x.reported_quantity }}</b> of {{ x.request.quantity }} {{ x.request.unit }}{% if x.reported_note %}<br><small class="muted">“{{ x.reported_note }}”</small>{% endif %}</td>
+        <td>{{ x.reported_at|dt }}</td>
+        <td><a class="table-action" href="{{ url_for('requests.detail', ref=x.request.ref) }}">Verify {{ icon('arrow', 15) }}</a></td></tr>
+    {% else %}<tr><td colspan="5"><div class="empty"><h3>No deliveries waiting</h3><p>You'll be notified when a donor reports one.</p></div></td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><div><h2>New pledges to verify</h2><p>Check the item, quantity and dates with the donor before verifying.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Item</th><th>Donor</th><th>Quantity</th><th>Puroks</th><th>Delivery</th><th>Expiry</th><th>Decision</th></tr></thead>
+    <tbody>
+    {% for r in listings %}
+      <tr><td><b>{{ r.name }}</b><br><small class="muted">{{ r.category_label }}{% if r.notes %} · {{ r.notes }}{% endif %}</small></td>
+        <td>{{ r.provider.full_name }}{% if r.is_simulated %} <span class="sim-tag">Simulated</span>{% endif %}</td>
+        <td><b>{{ r.quantity_available }}</b> {{ r.unit }}</td><td>{{ r.coverage }}</td>
+        <td>{{ (r.delivery_date|d) or '—' }}</td>
+        <td>{% if r.is_food %}{{ r.expiry_date|d }}{% if r.is_expired %} {{ badge('Expired', 'red') }}{% endif %}{% else %}<span class="muted">No expiry</span>{% endif %}</td>
+        <td style="min-width: 240px">
+          <form method="post" action="{{ url_for('resources.verify', rid=r.id) }}">{{ csrf() }}
+            <input name="note" placeholder="Note (required to send back)" class="mb-2">
+            <div class="button-row">
+              <button class="primary" name="decision" value="verify" type="submit">{{ icon('check') }} Verify</button>
+              <button class="secondary" name="decision" value="reject" type="submit">Send back</button>
+            </div>
+          </form></td></tr>
+    {% else %}<tr><td colspan="7"><div class="empty"><h3>No pledges waiting</h3><p>New donor listings will show up here.</p></div></td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+{% if recent %}
+<section class="panel">
+  <div class="panel-heading"><div><h2>Recently checked</h2></div></div>
+  <ul class="history-list">
+    {% for r in recent %}{% set vl = r.verification_label %}<li><b>{{ r.name }} · {{ r.provider.full_name }}</b><small>{{ r.verified_at|dt }}</small><p>{{ badge(vl[0], vl[1]) }} by {{ r.verified_by.full_name if r.verified_by else '—' }}{% if r.verification_note %} · {{ r.verification_note }}{% endif %}</p></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

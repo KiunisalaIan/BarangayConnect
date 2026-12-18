@@ -14,6 +14,7 @@
   M.ST_MATCHING: "Approved. The secretary is finding a verified donor.",
   M.ST_MATCH_PROPOSED: "A donor has been asked and has not answered yet.",
   M.ST_MATCH_ACCEPTED: "A donor accepted. Handover is being arranged.",
+  M.ST_DELIVERY_CHECK: "The donor delivered the items. A barangay official is verifying them.",
   M.ST_COMPLETED: "Handover recorded.",
   M.ST_REJECTED: "Not approved.",
   M.ST_CANCELLED: "Withdrawn.",
@@ -281,6 +282,23 @@
         <label>Notes<textarea name="handover_notes" rows="2" placeholder="Who received it, where, any shortfall"></textarea></label>
         <label>Proof <span class="optional">Optional photo or signed slip</span><input class="upload-input" type="file" name="proof" accept=".pdf,.jpg,.jpeg,.png"></label>
         <div class="button-row"><button class="primary wide" type="submit">{{ icon('check') }} Record handover</button></div>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if R in M.VERIFIER_ROLES and S == M.ST_DELIVERY_CHECK and req.active_match %}{% set shown.any = True %}{% set am = req.active_match %}
+    <section class="panel action-card">
+      <h3>Verify donation</h3>
+      <p>{{ am.provider.full_name }} reported delivering <b>{{ am.reported_quantity }} {{ req.unit }}</b> of {{ am.resource.name }} on {{ am.reported_at|dt }}.{% if am.reported_note %} “{{ am.reported_note }}”{% endif %} Check the items, then record what the barangay actually received.</p>
+      <form method="post" action="{{ act }}verify_delivery" enctype="multipart/form-data">{{ csrf() }}
+        <label>Amount received <span class="required-mark">*</span><input type="number" min="0" max="{{ req.quantity }}" name="quantity_supplied" value="{{ am.reported_quantity }}" required></label>
+        <label>Notes<textarea name="handover_notes" rows="2" placeholder="Condition, who received it, any shortfall"></textarea></label>
+        <label>Proof <span class="optional">Optional photo or signed slip</span><input class="upload-input" type="file" name="proof" accept=".pdf,.jpg,.jpeg,.png"></label>
+        <div class="button-row"><button class="primary wide" type="submit">{{ icon('check') }} Verify and record handover</button></div>
+      </form>
+      <form method="post" action="{{ act }}dispute_delivery" class="mt-3">{{ csrf() }}
+        <label>Not received or not as reported? <textarea name="reason" rows="2" placeholder="What is wrong, so the donor can fix it" required></textarea></label>
+        <div class="button-row"><button class="secondary wide" type="submit">Send back to donor</button></div>
       </form>
     </section>
     {% endif %}

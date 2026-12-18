@@ -42,17 +42,23 @@
       <span class="success-icon">{{ icon('check', 28) }}</span>
       <h2>You accepted</h2>
       {% if match.delivery_date %}<p><b>Delivery to the barangay:</b> {{ match.delivery_date|d }}</p>{% endif %}
-      <p>Coordinate with the barangay. Record the handover here once the resident has the items, or barangay staff will record it.</p>
+      {% if match.verification_note %}<div class="dup-alert text-start">{{ icon('history') }} The barangay could not verify your last delivery report: {{ match.verification_note }}</div>{% endif %}
+      <p>Deliver the items to the barangay, then report it here. A barangay official will check what arrived before it is recorded.</p>
       <form method="post" action="{{ url_for('resources.provider_handover', mid=match.id) }}" enctype="multipart/form-data" class="text-start">{{ csrf() }}
-        <label>Amount handed over<input type="number" min="0" max="{{ req.quantity }}" name="quantity_supplied" value="{{ match.quantity }}" required></label>
+        <label>Amount delivered<input type="number" min="0" max="{{ req.quantity }}" name="quantity_supplied" value="{{ match.quantity }}" required></label>
         <label class="mt-2">Notes<textarea name="handover_notes" rows="2"></textarea></label>
         <label class="mt-2">Proof <span class="optional">Optional</span><input class="upload-input" type="file" name="proof" accept=".pdf,.jpg,.jpeg,.png"></label>
-        <button class="primary wide mt-3" type="submit">Confirm handover</button>
+        <button class="primary wide mt-3" type="submit">Report delivery</button>
       </form>
+    {% elif match.status == 'delivered' %}
+      <span class="aside-icon">{{ icon('history') }}</span>
+      <h2>Waiting for verification</h2>
+      <p>You reported delivering {{ match.reported_quantity }} {{ req.unit }} on {{ match.reported_at|dt }}. A barangay official is checking it.</p>
+      {{ badge('Delivered, verifying', 'violet') }}
     {% elif match.status == 'handed_over' %}
       <span class="success-icon">{{ icon('check', 28) }}</span>
       <h2>Donation completed</h2>
-      <p>Thank you. The barangay and resident have been notified, and this donation is on record.</p>
+      <p>Thank you. {% if match.verified_by %}{{ match.verified_by.full_name }} verified that the barangay received {{ req.quantity_supplied }} {{ req.unit }}{% else %}The barangay recorded this donation{% endif %}, and the resident has been notified.</p>
       {{ badge('Completed ' ~ (req.handed_over_at|d), 'green') }}
     {% elif match.status == 'offered' %}
       <span class="aside-icon">{{ icon('heart') }}</span>

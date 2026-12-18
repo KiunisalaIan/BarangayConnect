@@ -8,10 +8,10 @@ from .. import models as m
 from ..decorators import roles_required
 from ..extensions import db
 from ..models import Match, Resource, puroks_text, utcnow
-from ..services import audit, notify, notify_role, request_link
+from ..services import audit, notify, notify_officials, notify_role, request_link
 from ..storage import StorageError
 from ..dss import explain, open_needs_for
-from .requests import close_other_offers, record_handover
+from .requests import attach, close_other_offers
 
 
 def parse_date(value):
@@ -72,6 +72,7 @@ def edit(rid=None):
                                is_simulated=current_user.is_simulated)
                 db.session.add(res)
             before = res.quantity_available
+            before_item = (res.name, res.category, res.unit, res.is_food, res.expiry_date)
             res.name = f["name"].strip()
             res.category = f["category"]
             res.quantity_available = qty
@@ -89,8 +90,23 @@ def edit(rid=None):
             if res.expiry_date:
                 detail += f" · expires {res.expiry_date.isoformat()}"
             audit("Added resource" if created else "Updated resource", res, detail)
-            db.session.commit()
-            flash("Resource saved.", "success")
+            # A donor's new pledge, a bigger quantity, a changed item or a resubmitted rejected listing
+            # needs a barangay official to verify it again before it can be matched.
+            recheck = current_user.role == m.PROVIDER and (
+                created or qty > before or res.verification_status == "rejected"
+                or before_item != (res.name, res.category, res.unit, res.is_food, res.expiry_date))
+            if recheck:
+                res.verification_status = "pending"
+                res.verification_note = res.verified_by_id = res.verified_at = None
+                notify_officials("New donation to verify",
+                                 f"{current_user.full_name} pledged {qty} {res.unit} of {res.name}"
+                                 + (f", delivery {delivery.strftime('%b %d, %Y')}" if delivery else "") + ".",
+                                 url_for("resources.verify_list"), "heart")
+                db.session.commit()
+                flash("Saved. A barangay official will verify this donation before it can be matched.", "success")
+            else:
+                db.session.commit()
+                flash("Resource saved.", "success")
             return redirect(url_for("resources.index"))
     return render_template("resources/form.html", res=res, form=f)
 
@@ -116,7 +132,7 @@ def my_match(mid):
 def match_detail(mid):
     match = my_match(mid)
     # Resident identity stays private until the provider accepts.
-    reveal = match.status in ("accepted", "handed_over")
+    reveal = match.status in ("accepted", "delivered", "handed_over")
     return render_template("provider/match_detail.html", match=match, req=match.request, reveal=reveal)
 
 
@@ -163,23 +179,80 @@ def respond(mid):
 @bp.route("/matches/<int:mid>/handover", methods=["POST"])
 @roles_required(m.PROVIDER)
 def provider_handover(mid):
+    """The donor reports that the items reached the barangay. Nothing is final until an official verifies it."""
     match = my_match(mid)
     req = match.request
     qty = request.form.get("quantity_supplied", type=int)
     if match.status != "accepted" or req.status != m.ST_MATCH_ACCEPTED or qty is None or not (0 <= qty <= req.quantity):
-        flash(f"Enter the amount handed over (0 to {req.quantity}).", "warning")
+        flash(f"Enter the amount delivered (0 to {req.quantity}).", "warning")
         return redirect(url_for("resources.match_detail", mid=mid))
+    note = (request.form.get("handover_notes") or "").strip()
     try:
-        record_handover(req, qty, (request.form.get("handover_notes") or "").strip(), request.files.get("proof"))
+        attach(req, request.files.get("proof"), "donation_proof")
     except StorageError as e:
         db.session.rollback()
         flash(str(e), "danger")
         return redirect(url_for("resources.match_detail", mid=mid))
-    notify_role(m.SECRETARY, "Provider recorded a handover", f"{req.ref} was handed over by {current_user.full_name}.",
-                request_link(req), "check")
+    match.status = "delivered"
+    match.reported_quantity, match.reported_note, match.reported_at = qty, note or None, utcnow()
+    match.verification_note = None
+    req.status = m.ST_DELIVERY_CHECK
+    audit("Donor reported delivery", match, f"{current_user.full_name} · {qty} of {req.quantity} {req.unit}"
+                                            + (f". {note}" if note else ""))
+    notify_officials("Donation delivered, please verify",
+                     f"{current_user.full_name} says {qty} {req.unit} of {req.item_name} for {req.ref} reached the barangay.",
+                     request_link(req), "heart")
     db.session.commit()
-    flash("Handover recorded.", "success")
+    flash("Thank you. A barangay official will verify the delivery.", "success")
     return redirect(url_for("resources.match_detail", mid=mid))
+
+
+# ------------------------------------------------------------ official verification
+
+def donations_to_verify():
+    """Donor listings waiting for an official, and donor deliveries waiting to be checked."""
+    listings = (Resource.query.filter(Resource.provider_id.isnot(None), Resource.verification_status == "pending")
+                .order_by(Resource.updated_at).all())
+    deliveries = Match.query.filter_by(status="delivered").order_by(Match.reported_at).all()
+    return listings, deliveries
+
+
+@bp.route("/verify")
+@roles_required(*m.VERIFIER_ROLES)
+def verify_list():
+    listings, deliveries = donations_to_verify()
+    recent = (Resource.query.filter(Resource.provider_id.isnot(None), Resource.verified_at.isnot(None))
+              .order_by(Resource.verified_at.desc()).limit(10).all())
+    return render_template("resources/verify.html", listings=listings, deliveries=deliveries, recent=recent)
+
+
+@bp.route("/<int:rid>/verify", methods=["POST"])
+@roles_required(*m.VERIFIER_ROLES)
+def verify(rid):
+    res = Resource.query.filter(Resource.id == rid, Resource.provider_id.isnot(None)).first_or_404()
+    decision = request.form.get("decision")
+    note = (request.form.get("note") or "").strip()
+    if res.verification_status != "pending" or decision not in ("verify", "reject"):
+        flash("This donation is not waiting for verification.", "warning")
+        return redirect(url_for("resources.verify_list"))
+    if decision == "reject" and not note:
+        flash("Say why the donation can't be verified, so the donor can fix it.", "warning")
+        return redirect(url_for("resources.verify_list"))
+    res.verification_status = "verified" if decision == "verify" else "rejected"
+    res.verification_note = note or None
+    res.verified_by_id, res.verified_at = current_user.id, utcnow()
+    audit("Verified donation" if decision == "verify" else "Did not verify donation", res,
+          f"{res.provider.full_name} · {res.quantity_available} {res.unit} of {res.name}" + (f". {note}" if note else ""))
+    if decision == "verify":
+        notify(res.provider, "Donation verified",
+               f"The barangay verified your {res.name} ({res.quantity_available} {res.unit}). It can now be matched to requests.",
+               url_for("resources.index"), "check")
+    else:
+        notify(res.provider, "Donation not verified", f"Your {res.name} was not verified: {note}. Edit the listing to resubmit.",
+               url_for("resources.edit", rid=res.id), "file")
+    db.session.commit()
+    flash("Donation verified." if decision == "verify" else "Donor told why it was not verified.", "success")
+    return redirect(url_for("resources.verify_list"))
 
 
 # ------------------------------------------------------------ donor offers
@@ -198,7 +271,8 @@ def needs():
 @roles_required(m.PROVIDER)
 def offer(req_id):
     req = db.session.get(m.AssistanceRequest, req_id)
-    res = Resource.query.filter_by(id=request.form.get("resource_id", type=int) or 0, provider_id=current_user.id).first()
+    res = Resource.query.filter_by(id=request.form.get("resource_id", type=int) or 0, provider_id=current_user.id,
+                                   verification_status="verified").first()
     if (not req or req.status != m.ST_MATCHING or not res or res.category != req.category
             or current_user.status != "verified"
             or any(x.provider_id == current_user.id and x.status in ("offered", "declined", "not_used") for x in req.matches)):

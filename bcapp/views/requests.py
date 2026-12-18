@@ -4,6 +4,7 @@ Order (from the proposal, enforced here):
   purok clearance + kagawad intake -> secretary evaluation -> advisory score ->
   captain approve / reject / return (reason required) ->
   Path A treasurer stock check + scheduled release, or Path B provider match accept/decline ->
+  (Path B: donor reports delivery -> a barangay official verifies it) ->
   handover recorded -> resident notified -> resident acknowledges receipt.
 """
 from datetime import date
@@ -211,9 +212,13 @@ def timeline(req):
         steps[-1] = steps[-1][:3] + ("rejected",)
         return steps
     if path_b:
-        steps.append(("Provider confirmed", am.responded_at if am and am.status in ("accepted", "handed_over") else None,
-                      "A verified donor accepts the proposed match.",
-                      bool(am and am.status in ("accepted", "handed_over"))))
+        confirmed = bool(am and am.status in ("accepted", "delivered", "handed_over"))
+        steps.append(("Provider confirmed", am.responded_at if confirmed else None,
+                      "A verified donor accepts the proposed match.", confirmed))
+        steps.append(("Donation verified by the barangay", am.verified_at if am else None,
+                      (f"Checked by {am.verified_by.full_name}." if am and am.verified_by else
+                       "The donor delivers to the barangay and an official verifies what arrived."),
+                      bool(am and am.verified_at)))
     else:
         steps.append(("Release scheduled", None,
                       f"Release date: {req.release_date.strftime('%b %d, %Y')}." if req.release_date else
@@ -414,6 +419,7 @@ def act(ref, action):
             res = db.session.get(Resource, f.get("resource_id", type=int) or 0)
             need(res and res.provider_id and res.provider.status == "verified" and res.category == req.category,
                  "Choose a verified donor's listing in the same category.")
+            need(res.is_verified, "That donation has not been verified by a barangay official yet.")
             propose_match(req, res, u)
 
         elif action in ("confirm_offer", "skip_offer"):
@@ -457,6 +463,35 @@ def act(ref, action):
             need(qty is not None and 0 <= qty <= req.quantity, f"Enter the amount handed over (0 to {req.quantity}).")
             record_handover(req, qty, (f.get("handover_notes") or "").strip(), request.files.get("proof"))
 
+        # ---------------- Path B: an official verifies what the donor delivered
+        elif action == "verify_delivery":
+            am = req.active_match
+            need(role in m.VERIFIER_ROLES and req.status == m.ST_DELIVERY_CHECK and am and am.status == "delivered",
+                 "There is no reported delivery to verify.")
+            qty = f.get("quantity_supplied", type=int)
+            need(qty is not None and 0 <= qty <= req.quantity, f"Enter the amount actually received (0 to {req.quantity}).")
+            notes = (f.get("handover_notes") or "").strip()
+            am.verified_by_id, am.verified_at, am.verification_note = u.id, utcnow(), notes or None
+            audit("Verified donation", req, f"{am.provider.full_name} reported {am.reported_quantity}, "
+                  f"{qty} {req.unit} received")
+            record_handover(req, qty, notes, request.files.get("proof"))
+            notify(am.provider, "Your donation was verified",
+                   f"The barangay confirmed it received {qty} {req.unit} for {req.ref}. Thank you.",
+                   url_for("resources.match_detail", mid=am.id), "check")
+
+        elif action == "dispute_delivery":
+            am = req.active_match
+            need(role in m.VERIFIER_ROLES and req.status == m.ST_DELIVERY_CHECK and am and am.status == "delivered",
+                 "There is no reported delivery to check.")
+            reason = (f.get("reason") or "").strip()
+            need(reason, "Say what is wrong with the delivery, so the donor can fix it.")
+            am.status, am.verification_note = "accepted", reason
+            req.status = m.ST_MATCH_ACCEPTED
+            audit("Could not verify donation", req, f"{am.provider.full_name}: {reason}")
+            notify(am.provider, "Delivery not verified",
+                   f"The barangay could not verify your delivery for {req.ref}: {reason}",
+                   url_for("resources.match_detail", mid=am.id), "file")
+
         # ---------------- resident
         elif action == "acknowledge":
             need(role == m.RESIDENT and req.resident_id == u.id and req.status == m.ST_COMPLETED and not req.received_ack_at)
@@ -490,15 +525,17 @@ def act(ref, action):
 
 
 def record_handover(req, qty, notes, proof=None):
-    """Shared by staff (both paths) and providers (Path B)."""
+    """Recorded by barangay staff: directly (both paths) or when verifying a donor's delivery (Path B)."""
     req.quantity_supplied = qty
     req.handover_notes = notes
     req.handed_over_by_id = current_user.id
     req.handed_over_at = utcnow()
     req.status = m.ST_COMPLETED
     am = req.active_match
-    if am and am.status == "accepted":
+    if am and am.status in ("accepted", "delivered"):
         am.status = "handed_over"
+        if am.verified_at is None:  # an official recorded it directly, which is their verification
+            am.verified_by_id, am.verified_at = current_user.id, utcnow()
         res = am.resource
         res.quantity_available = max(res.quantity_available - qty, 0)
     attach(req, proof, "handover")

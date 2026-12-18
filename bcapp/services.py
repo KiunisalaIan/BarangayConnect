@@ -80,6 +80,13 @@ def notify_role(role, title, message, link=None, icon="bell"):
         notify(u, title, message, link, icon)
 
 
+def notify_officials(title, message, link=None, icon="bell"):
+    """Tell every verified barangay official (kagawad, secretary, captain, treasurer)."""
+    from .models import VERIFIER_ROLES
+    for role in VERIFIER_ROLES:
+        notify_role(role, title, message, link, icon)
+
+
 def request_link(req):
     return url_for("requests.detail", ref=req.ref)
 

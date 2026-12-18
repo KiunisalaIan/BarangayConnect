@@ -27,6 +27,8 @@ TREASURER = "treasurer"
 ADMIN = "admin"
 
 STAFF_ROLES = (KAGAWAD, SECRETARY, CAPTAIN, TREASURER)
+# Barangay officials who are told about donations and can verify them.
+VERIFIER_ROLES = STAFF_ROLES
 ROLE_LABELS = {
     RESIDENT: "Resident",
     PROVIDER: "Verified provider",
@@ -91,6 +93,7 @@ ST_SCHEDULED = "scheduled"            # Path A: release date set (stock ready or
 ST_MATCHING = "matching"              # Path B: staff to propose a provider
 ST_MATCH_PROPOSED = "match_proposed"  # Path B: waiting for provider
 ST_MATCH_ACCEPTED = "match_accepted"  # Path B: provider will hand over
+ST_DELIVERY_CHECK = "delivery_check"  # Path B: donor reported the delivery, an official verifies it
 ST_COMPLETED = "completed"            # handover recorded
 ST_CANCELLED = "cancelled"
 
@@ -105,6 +108,7 @@ STATUS_LABELS = {
     ST_MATCHING: ("Approved, finding provider", "blue"),
     ST_MATCH_PROPOSED: ("Provider match proposed", "blue"),
     ST_MATCH_ACCEPTED: ("Provider accepted", "green"),
+    ST_DELIVERY_CHECK: ("Donation delivered, verifying", "violet"),
     ST_COMPLETED: ("Completed", "green"),
     ST_CANCELLED: ("Cancelled", "neutral"),
 }
@@ -284,7 +288,7 @@ class AssistanceRequest(db.Model):
     @property
     def active_match(self):
         for m in self.matches:
-            if m.status in ("proposed", "accepted", "handed_over"):
+            if m.status in ("proposed", "accepted", "delivered", "handed_over"):
                 return m
         return None
 
@@ -342,9 +346,27 @@ class Resource(db.Model):
     delivery_date = db.Column(db.Date)
     is_food = db.Column(db.Boolean, default=False, nullable=False)
     expiry_date = db.Column(db.Date)
+    # A donor's listing must be verified by a barangay official before it can be matched or offered.
+    # pending | verified | rejected. Barangay stock is always verified.
+    verification_status = db.Column(db.String(20), default="verified", nullable=False)
+    verification_note = db.Column(db.Text)
+    verified_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    verified_at = db.Column(db.DateTime(timezone=True))
     updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     provider = db.relationship("User", foreign_keys=[provider_id])
+    verified_by = db.relationship("User", foreign_keys=[verified_by_id])
+
+    VERIFICATION_LABELS = {"pending": ("Waiting for verification", "amber"), "verified": ("Verified", "green"),
+                           "rejected": ("Not verified", "red")}
+
+    @property
+    def is_verified(self):
+        return self.verification_status == "verified"
+
+    @property
+    def verification_label(self):
+        return self.VERIFICATION_LABELS.get(self.verification_status, (self.verification_status, "neutral"))
 
     @property
     def is_expired(self):
@@ -375,16 +397,25 @@ class Match(db.Model):
     match_score = db.Column(db.Integer)
     quantity = db.Column(db.Integer, nullable=False)
     # offered (donor volunteered, personnel to confirm) | proposed (personnel asked, donor to answer) |
-    # accepted | declined | withdrawn | not_used (offer the barangay did not take) | handed_over
+    # accepted | declined | withdrawn | not_used (offer the barangay did not take) |
+    # delivered (donor says the items reached the barangay, an official still has to verify) | handed_over
     status = db.Column(db.String(20), default="proposed", nullable=False)
     origin = db.Column(db.String(20), default="barangay", nullable=False)  # barangay | donor
     proposed_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     response_note = db.Column(db.Text)
     delivery_date = db.Column(db.Date)  # when the donor will actually deliver these units to the barangay
     responded_at = db.Column(db.DateTime(timezone=True))
+    # What the donor reported delivering, and the official who checked it.
+    reported_quantity = db.Column(db.Integer)
+    reported_note = db.Column(db.Text)
+    reported_at = db.Column(db.DateTime(timezone=True))
+    verified_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    verified_at = db.Column(db.DateTime(timezone=True))
+    verification_note = db.Column(db.Text)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow, nullable=False)
 
     request = db.relationship("AssistanceRequest", back_populates="matches")
+    verified_by = db.relationship("User", foreign_keys=[verified_by_id])
     provider = db.relationship("User", foreign_keys=[provider_id])
     resource = db.relationship("Resource")
     proposed_by = db.relationship("User", foreign_keys=[proposed_by_id])
@@ -581,6 +612,16 @@ ALTER TABLE resources ADD COLUMN IF NOT EXISTS is_food boolean NOT NULL DEFAULT 
 ALTER TABLE resources ADD COLUMN IF NOT EXISTS expiry_date date;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS delivery_date date;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS category varchar(20);
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS verification_status varchar(20) NOT NULL DEFAULT 'verified';
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS verification_note text;
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS verified_by_id integer REFERENCES users (id);
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS verified_at timestamptz;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS reported_quantity integer;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS reported_note text;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS reported_at timestamptz;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS verified_by_id integer REFERENCES users (id);
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS verified_at timestamptz;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS verification_note text;
 UPDATE users SET is_demo = true WHERE email LIKE '%@example.com' AND is_demo = false;
 """
 
