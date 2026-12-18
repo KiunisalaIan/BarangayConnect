@@ -16,20 +16,66 @@ DEMO_PASSWORD = "demo1234"
 SETUP_LOCK_ID = 727274  # arbitrary constant for pg_advisory_xact_lock
 
 
-def init_schema():
-    """Idempotent: creates missing tables, the audit trigger, and row level security.
+# Schema changes take strong table locks. On a live site they must never wait behind (or block)
+# ordinary page queries, so they run only when something is missing, and give up quickly.
+DDL_LOCK_TIMEOUT = "3s"
+DDL_STATEMENT_TIMEOUT = "60s"
 
-    Runs in one transaction under a transaction-scoped advisory lock, which stays correct behind
-    Supabase's transaction pooler and when several cold starts run it at once."""
+
+class SetupBusy(Exception):
+    """Another server instance is applying schema changes right now."""
+
+
+def schema_is_current(conn):
+    """Read-only check, no locks beyond a plain read: every table and column the models define exists,
+    the audit trigger is there and row level security is on. True means there is nothing to do."""
+    if conn.dialect.name != "postgresql":
+        return False
+    have = {}
+    for t, c in conn.execute(text("SELECT table_name, column_name FROM information_schema.columns "
+                                  "WHERE table_schema = current_schema()")):
+        have.setdefault(t, set()).add(c)
+    for table in db.metadata.sorted_tables:
+        if not {c.name for c in table.columns} <= have.get(table.name, set()):
+            return False
+    if not conn.execute(text("SELECT 1 FROM pg_trigger WHERE tgname = 'audit_logs_append_only'")).first():
+        return False
+    rls = conn.execute(text("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                            "WHERE n.nspname = current_schema() AND c.relrowsecurity AND c.relname = ANY(:t)"),
+                       {"t": list(m.RLS_TABLES)}).scalar()
+    return rls == len(m.RLS_TABLES)
+
+
+def init_schema(wait=True):
+    """Idempotent: creates missing tables and columns, the audit trigger, and row level security.
+
+    Does nothing (and takes no table locks) when the schema is already current. Otherwise it runs in one
+    transaction under a transaction-scoped advisory lock, which stays correct behind Supabase's
+    transaction pooler. With wait=False (automatic setup on a live site) it does not queue: if another
+    instance holds the setup lock it raises SetupBusy, and a table lock it can't get within
+    DDL_LOCK_TIMEOUT aborts the attempt instead of stalling every page behind it.
+    Returns True if it changed anything."""
+    with db.engine.connect() as conn:
+        current = schema_is_current(conn)
+        conn.rollback()
+    if current:
+        return False
     with db.engine.begin() as conn:
         pg = conn.dialect.name == "postgresql"
         if pg:
-            conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_ID})
+            if not wait:
+                conn.execute(text(f"SET LOCAL lock_timeout = '{DDL_LOCK_TIMEOUT}'"))
+                conn.execute(text(f"SET LOCAL statement_timeout = '{DDL_STATEMENT_TIMEOUT}'"))
+                if not conn.execute(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_ID}).scalar():
+                    raise SetupBusy("another instance is updating the database schema")
+            else:
+                conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_ID})
         db.metadata.create_all(conn)
         if pg:
             conn.execute(text(m.SCHEMA_UPGRADES_SQL))
             conn.execute(text(m.AUDIT_TRIGGER_SQL))
             conn.execute(text(m.RLS_SQL))
+    return True
 
 
 def init_storage():
@@ -41,18 +87,23 @@ def init_storage():
     return f"Storage backend: {current_app.config['STORAGE_BACKEND']}"
 
 
-def setup(seed_demo=False):
+def setup(seed_demo=False, wait=True):
     """Everything a fresh deployment needs. Safe to run on every start: never deletes data."""
-    init_schema()
-    msg = [init_storage()]
-    if seed_demo:
+    changed = init_schema(wait=wait)
+    msg = ["schema updated" if changed else "schema current", init_storage()]
+    if seed_demo and not User.query.first():
         if db.engine.dialect.name == "postgresql":
-            db.session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_ID})
+            got = db.session.execute(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": SETUP_LOCK_ID}).scalar()
+            if not got:
+                db.session.rollback()
+                raise SetupBusy("another instance is loading demo data")
         if not User.query.first():
             seed()  # commits, which releases the lock
             msg.append("demo data loaded")
         else:
             db.session.commit()
+    else:
+        db.session.rollback()
     return "; ".join(msg)
 
 
