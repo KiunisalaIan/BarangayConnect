@@ -16,7 +16,7 @@ from .models import Match, Resource, User
 
 # Match score weights (total 100). GUESS, to be reviewed with the barangay.
 W_FIT, W_QTY, W_COVER, W_RECORD = 35, 35, 15, 15
-OPEN_MATCH = ("offered", "proposed", "accepted")  # statuses that hold a donor's stock
+OPEN_MATCH = ("offered", "proposed", "accepted", "delivered")  # statuses that hold a donor's stock
 
 _word = re.compile(r"[a-z0-9]+")
 _stop = {"for", "and", "the", "of", "a", "an", "kit", "kits", "set", "sets", "pcs", "pack", "packs", "with"}
@@ -52,7 +52,7 @@ def track_record(provider_id):
     """Share of past proposals the donor accepted. New donors get a neutral 0.5."""
     rows = dict(db.session.query(Match.status, func.count()).filter(Match.provider_id == provider_id)
                 .group_by(Match.status).all())
-    yes = rows.get("accepted", 0) + rows.get("handed_over", 0)
+    yes = rows.get("accepted", 0) + rows.get("delivered", 0) + rows.get("handed_over", 0)
     no = rows.get("declined", 0)
     return (yes / (yes + no), yes, no) if yes + no else (0.5, 0, 0)
 
@@ -91,6 +91,7 @@ def not_expired():
 def donor_listings(category):
     return (Resource.query.join(User, Resource.provider_id == User.id)
             .filter(Resource.category == category, Resource.is_active.is_(True), Resource.quantity_available > 0,
+                    Resource.verification_status == "verified",
                     User.status == "verified", User.role == m.PROVIDER, not_expired())
             .all())
 
@@ -174,7 +175,8 @@ def recommend_path(req):
 
 def open_needs_for(provider):
     """Approved requests waiting for a donor where this donor has a fitting listing (for donor offers)."""
-    listings = [r for r in Resource.query.filter_by(provider_id=provider.id, is_active=True).filter(not_expired()).all()
+    listings = [r for r in Resource.query.filter_by(provider_id=provider.id, is_active=True,
+                                                    verification_status="verified").filter(not_expired()).all()
                 if r.quantity_available > 0]
     out = []
     for req in Req.query.filter(Req.status == m.ST_MATCHING).order_by(Req.score_total.desc().nullslast()).all():

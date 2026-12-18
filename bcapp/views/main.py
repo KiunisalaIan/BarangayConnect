@@ -59,11 +59,12 @@ def staff_queue(role, user):
         q = q.filter((Req.status == m.ST_SUBMITTED) | ((Req.status == m.ST_INTAKE) & (Req.kagawad_id == user.id)))
         return q.order_by(Req.created_at).all()
     if role == m.SECRETARY:
-        q = q.filter(Req.status.in_([m.ST_EVALUATION, m.ST_MATCHING, m.ST_MATCH_ACCEPTED, m.ST_SCHEDULED]))
+        q = q.filter(Req.status.in_([m.ST_EVALUATION, m.ST_MATCHING, m.ST_MATCH_ACCEPTED, m.ST_DELIVERY_CHECK,
+                                     m.ST_SCHEDULED]))
     elif role == m.CAPTAIN:
         q = q.filter(Req.status == m.ST_DECISION)
     elif role == m.TREASURER:
-        q = q.filter(Req.status.in_([m.ST_STOCK_CHECK, m.ST_SCHEDULED]))
+        q = q.filter(Req.status.in_([m.ST_STOCK_CHECK, m.ST_SCHEDULED, m.ST_DELIVERY_CHECK]))
     else:
         return []
     return q.order_by(Req.score_total.desc().nullslast(), Req.created_at).all()
@@ -99,8 +100,11 @@ def dashboard():
 
     counts = dict(db.session.query(Req.status, func.count()).group_by(Req.status).all())
     queue = staff_queue(u.role, u)
+    from .resources import donations_to_verify
+    listings, deliveries = donations_to_verify()
     return render_template("dashboard_staff.html", queue=queue, counts=counts,
-                           pending_accounts=m.User.query.filter_by(status="pending").count())
+                           pending_accounts=m.User.query.filter_by(status="pending").count(),
+                           donations_waiting=len(listings) + len(deliveries))
 
 
 @bp.route("/notifications")
@@ -143,7 +147,7 @@ def can_view_attachment(att, user):
             return True
         if user.role == m.PROVIDER:
             # Providers see evidence only for a request they accepted, and never the purok clearance.
-            accepted = any(x.provider_id == user.id and x.status in ("accepted", "handed_over")
+            accepted = any(x.provider_id == user.id and x.status in ("accepted", "delivered", "handed_over")
                            for x in att.request.matches)
             return accepted and att.kind != "purok_clearance"
     return False

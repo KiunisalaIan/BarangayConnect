@@ -65,7 +65,7 @@ def test_every_page_renders_for_every_role(app):
     pages = {
         m.RESIDENT: ["/dashboard", "/requests/", "/requests/new", "/notifications", "/settings/notifications"],
         m.PROVIDER: ["/dashboard", "/resources/", "/resources/new", "/resources/matches", "/notifications"],
-        m.KAGAWAD: ["/dashboard", "/requests/", "/requests/new", "/notifications"],
+        m.KAGAWAD: ["/dashboard", "/requests/", "/requests/new", "/notifications", "/resources/verify"],
         m.SECRETARY: ["/dashboard", "/requests/", "/requests/new", "/admin/verification", "/reports/", "/reports/requests.csv"],
         m.CAPTAIN: ["/dashboard", "/requests/?status=open", "/reports/"],
         m.TREASURER: ["/dashboard", "/resources/", "/resources/new", "/reports/"],
@@ -183,6 +183,10 @@ def test_path_b_match_decline_then_accept(app):
     assert req(r3.ref).status == m.ST_MATCH_ACCEPTED
     assert "Liza Mendoza" in pc1.get(f"/resources/matches/{match2.id}").data.decode()
     pc1.post(f"/resources/matches/{match2.id}/handover", data={"quantity_supplied": 2})
+    # The donor's report waits for a barangay official to verify it.
+    assert req(r3.ref).status == m.ST_DELIVERY_CHECK
+    assert db.session.get(m.Resource, other.id).quantity_available == 10
+    act(sc, r3.ref, "verify_delivery", quantity_supplied=2)
     db.session.expire_all()
     assert req(r3.ref).status == m.ST_COMPLETED
     assert db.session.get(m.Resource, other.id).quantity_available == 8

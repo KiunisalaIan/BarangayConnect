@@ -23,10 +23,10 @@ def index():
     by_category = dict(db.session.query(Req.category, func.count()).group_by(Req.category).all())
     approved = Req.query.filter_by(decision="approved").count()
     completed = by_status.get(m.ST_COMPLETED, 0)
-    accepted_matches = Match.query.filter(Match.status.in_(["accepted", "handed_over"])).count()
+    accepted_matches = Match.query.filter(Match.status.in_(["accepted", "delivered", "handed_over"])).count()
     providers = (db.session.query(User, func.count(Match.id))
                  .join(Match, Match.provider_id == User.id)
-                 .filter(Match.status.in_(["accepted", "handed_over"]))
+                 .filter(Match.status.in_(["accepted", "delivered", "handed_over"]))
                  .group_by(User.id).order_by(func.count(Match.id).desc()).limit(5).all())
     term = (request.args.get("q") or "").strip()
     logs = AuditLog.query

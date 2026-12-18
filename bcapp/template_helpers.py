@@ -30,6 +30,7 @@ NAV = {
     m.KAGAWAD: [
         ("My work queue", "home", "main.dashboard", {}),
         ("File for a resident", "plus", "requests.new", {}),
+        ("Verify donations", "heart", "resources.verify_list", {}),
         ("All requests", "file", "requests.index", {}),
         ("Donation drives", "megaphone", "drives.index", {}),
         ("Notifications", "bell", "main.notifications", {}),
@@ -38,6 +39,7 @@ NAV = {
         ("My work queue", "home", "main.dashboard", {}),
         ("File for a resident", "plus", "requests.new", {}),
         ("Donor matching", "match", "matching.board", {}),
+        ("Verify donations", "heart", "resources.verify_list", {}),
         ("All requests", "file", "requests.index", {}),
         ("Account verification", "shield", "admin.verification", {}),
         ("Reports & audit", "report", "reports.index", {}),
@@ -47,6 +49,7 @@ NAV = {
     m.CAPTAIN: [
         ("Decisions", "home", "main.dashboard", {}),
         ("Donor matching", "match", "matching.board", {}),
+        ("Verify donations", "heart", "resources.verify_list", {}),
         ("All requests", "file", "requests.index", {}),
         ("Reports & audit", "report", "reports.index", {}),
         ("Donation drives", "megaphone", "drives.index", {}),
@@ -55,6 +58,7 @@ NAV = {
     m.TREASURER: [
         ("Stock & releases", "home", "main.dashboard", {}),
         ("Barangay stock", "resource", "resources.index", {}),
+        ("Verify donations", "heart", "resources.verify_list", {}),
         ("All requests", "file", "requests.index", {}),
         ("Reports & audit", "report", "reports.index", {}),
         ("Donation drives", "megaphone", "drives.index", {}),

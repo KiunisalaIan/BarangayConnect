@@ -17,8 +17,11 @@
   {{ stat("New, needs intake", counts.get(M.ST_SUBMITTED, 0) + counts.get(M.ST_INTAKE, 0), "Waiting on a kagawad", "file", "amber") }}
   {{ stat("In evaluation", counts.get(M.ST_EVALUATION, 0), "With the secretary", "shield", "blue") }}
   {{ stat("Awaiting captain", counts.get(M.ST_DECISION, 0), "Decision needed", "queue", "violet") }}
-  {{ stat("Being fulfilled", counts.get(M.ST_STOCK_CHECK, 0) + counts.get(M.ST_SCHEDULED, 0) + counts.get(M.ST_MATCHING, 0) + counts.get(M.ST_MATCH_PROPOSED, 0) + counts.get(M.ST_MATCH_ACCEPTED, 0), "Stock or donor in progress", "match", "green") }}
+  {{ stat("Being fulfilled", counts.get(M.ST_STOCK_CHECK, 0) + counts.get(M.ST_SCHEDULED, 0) + counts.get(M.ST_MATCHING, 0) + counts.get(M.ST_MATCH_PROPOSED, 0) + counts.get(M.ST_MATCH_ACCEPTED, 0) + counts.get(M.ST_DELIVERY_CHECK, 0), "Stock or donor in progress", "match", "green") }}
 </div>
+{% if donations_waiting %}
+<section class="human-banner">{{ icon('heart') }}<div><b>{{ donations_waiting }} donation{{ 's' if donations_waiting != 1 }} waiting for verification</b><p><a href="{{ url_for('resources.verify_list') }}">Check donor pledges and deliveries</a></p></div></section>
+{% endif %}
 {% if R == 'secretary' and pending_accounts %}
 <section class="human-banner">{{ icon('shield') }}<div><b>{{ pending_accounts }} account{{ 's' if pending_accounts != 1 }} waiting for verification</b><p><a href="{{ url_for('admin.verification') }}">Review residents and donors</a></p></div></section>
 {% endif %}

@@ -14,6 +14,13 @@ deployable on **Vercel**. The look follows the Figma Make prototype (teal palett
    - **Path A, barangay stock**: **treasurer** reserves stock and sets a release date, or schedules for when stock arrives.
    - **Path B, outside donor**: secretary picks from **ranked donor suggestions**; the **provider accepts or declines**.
 6. Handover is recorded (amount supplied and any shortfall), the resident is notified and acknowledges receipt.
+   On Path B the donor only *reports* the delivery; every barangay official is notified and one of them verifies
+   what actually arrived (or sends it back with a reason) before the handover is recorded.
+
+**Donation verification.** A donor's new pledge (or a bigger quantity, a changed item, or a resubmitted pledge) waits
+as "Waiting for verification" and every official is notified. Any official (kagawad, secretary, captain, treasurer)
+verifies it or sends it back with a reason on **Verify donations** (`/resources/verify`). Unverified pledges are not
+suggested, proposed, or offered.
 
 Donor listings record what is pledged and the **delivery date** when it reaches the barangay; food items also carry an
 **expiry date** (expired food is never suggested). Donors target one or more of the **18 puroks** with checkboxes.
@@ -128,7 +135,7 @@ Setup:
 | `bcapp/models.py` | Tables, roles, statuses, audit trigger SQL |
 | `bcapp/services.py` | Audit, notifications, IDs, scoring, donor ranking, duplicate alerts |
 | `bcapp/views/requests.py` | Filing and every workflow action, with role and order checks |
-| `bcapp/views/resources.py` | Provider listings, barangay stock, provider accept/decline/handover |
+| `bcapp/views/resources.py` | Provider listings, barangay stock, provider accept/decline/delivery report, donation verification |
 | `bcapp/views/drives.py` | Donation drive announcements for selected puroks |
 | `bcapp/views/api.py` | JSON API for the resident mobile app (token sign-in, residents only) |
 | `bcapp/push.py`, `bcapp/views/settings.py` | Push notifications (Firebase for Android, web push for iPhone) and settings |
@@ -145,7 +152,7 @@ Setup:
 These were guesses; each is one setting or a few lines to change.
 
 - **Who verifies new accounts**: the secretary (and admin).
-- **Who proposes donor matches**: the secretary. **Who records handover**: kagawad, secretary, treasurer, or the accepting donor.
+- **Who proposes donor matches**: the secretary. **Who records handover**: kagawad, secretary, treasurer; a donor's own report must be verified by any official (captain included).
 - **Score details**: 5 points per vulnerability factor (max 25), severity High/Moderate/Low = 30/18/8,
   urgency 30/18/8, waiting time 1 point per day (max 15). Score is frozen when the secretary forwards.
 - **Donor ranking**: item-name fit 40, quantity 40, purok coverage 20; same category required; donors who declined are skipped.
