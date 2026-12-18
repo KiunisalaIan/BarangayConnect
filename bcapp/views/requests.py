@@ -521,6 +521,8 @@ def act(ref, action):
     except StorageError as e:
         db.session.rollback()
         flash(str(e), "danger")
+    if request.form.get("next") == "verify" and action in ("verify_delivery", "dispute_delivery"):
+        return redirect(url_for("resources.verify_list"))
     return redirect(url_for("requests.detail", ref=req.ref))
 
 

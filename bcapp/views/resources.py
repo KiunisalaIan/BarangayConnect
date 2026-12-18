@@ -93,11 +93,12 @@ def edit(rid=None):
             # A donor's new pledge, a bigger quantity, a changed item or a resubmitted rejected listing
             # needs a barangay official to verify it again before it can be matched.
             recheck = current_user.role == m.PROVIDER and (
-                created or qty > before or res.verification_status == "rejected"
+                created or qty > before or res.verification_status in ("rejected", "returned")
                 or before_item != (res.name, res.category, res.unit, res.is_food, res.expiry_date))
             if recheck:
                 res.verification_status = "pending"
                 res.verification_note = res.verified_by_id = res.verified_at = None
+                res.delivery_note = res.delivery_checked_by_id = res.delivery_checked_at = None
                 notify_officials("New donation to verify",
                                  f"{current_user.full_name} pledged {qty} {res.unit} of {res.name}"
                                  + (f", delivery {delivery.strftime('%b %d, %Y')}" if delivery else "") + ".",
@@ -210,20 +211,26 @@ def provider_handover(mid):
 # ------------------------------------------------------------ official verification
 
 def donations_to_verify():
-    """Donor listings waiting for an official, and donor deliveries waiting to be checked."""
-    listings = (Resource.query.filter(Resource.provider_id.isnot(None), Resource.verification_status == "pending")
-                .order_by(Resource.updated_at).all())
-    deliveries = Match.query.filter_by(status="delivered").order_by(Match.reported_at).all()
-    return listings, deliveries
+    """Pledges waiting for an official, and deliveries to check: verified pledges whose items are due at
+    the barangay, plus donor-reported deliveries for a request. Returns (pledges, (pledge_deliveries, matches))."""
+    donor = Resource.provider_id.isnot(None)
+    listings = Resource.query.filter(donor, Resource.verification_status == "pending").order_by(Resource.updated_at).all()
+    arriving = (Resource.query.filter(donor, Resource.verification_status == "verified")
+                .order_by(Resource.delivery_date.asc().nullslast(), Resource.verified_at).all())
+    matches = Match.query.filter_by(status="delivered").order_by(Match.reported_at).all()
+    return listings, arriving + matches
 
 
 @bp.route("/verify")
 @roles_required(*m.VERIFIER_ROLES)
 def verify_list():
     listings, deliveries = donations_to_verify()
+    arriving = [x for x in deliveries if isinstance(x, Resource)]
+    matches = [x for x in deliveries if isinstance(x, Match)]
     recent = (Resource.query.filter(Resource.provider_id.isnot(None), Resource.verified_at.isnot(None))
-              .order_by(Resource.verified_at.desc()).limit(10).all())
-    return render_template("resources/verify.html", listings=listings, deliveries=deliveries, recent=recent)
+              .order_by(Resource.updated_at.desc()).limit(10).all())
+    return render_template("resources/verify.html", listings=listings, arriving=arriving, matches=matches,
+                           recent=recent)
 
 
 @bp.route("/<int:rid>/verify", methods=["POST"])
@@ -244,14 +251,53 @@ def verify(rid):
     audit("Verified donation" if decision == "verify" else "Did not verify donation", res,
           f"{res.provider.full_name} · {res.quantity_available} {res.unit} of {res.name}" + (f". {note}" if note else ""))
     if decision == "verify":
-        notify(res.provider, "Donation verified",
-               f"The barangay verified your {res.name} ({res.quantity_available} {res.unit}). It can now be matched to requests.",
-               url_for("resources.index"), "check")
+        when = f" on {res.delivery_date.strftime('%b %d, %Y')}" if res.delivery_date else ""
+        notify(res.provider, "Pledge verified",
+               f"The barangay verified your pledge of {res.quantity_available} {res.unit} of {res.name}. Please deliver it"
+               f"{when}; an official will check the items when they arrive.", url_for("resources.index"), "check")
     else:
         notify(res.provider, "Donation not verified", f"Your {res.name} was not verified: {note}. Edit the listing to resubmit.",
                url_for("resources.edit", rid=res.id), "file")
     db.session.commit()
-    flash("Donation verified." if decision == "verify" else "Donor told why it was not verified.", "success")
+    flash("Pledge verified. It is now under Deliveries to check." if decision == "verify"
+          else "Donor told why the pledge was sent back.", "success")
+    return redirect(url_for("resources.verify_list"))
+
+
+@bp.route("/<int:rid>/delivery", methods=["POST"])
+@roles_required(*m.VERIFIER_ROLES)
+def check_delivery(rid):
+    """An official checks the items of a verified pledge when they reach the barangay: accept or send back."""
+    res = Resource.query.filter(Resource.id == rid, Resource.provider_id.isnot(None)).first_or_404()
+    decision = request.form.get("decision")
+    note = (request.form.get("note") or "").strip()
+    if res.verification_status != "verified" or decision not in ("accept", "return"):
+        flash("This delivery is not waiting to be checked.", "warning")
+        return redirect(url_for("resources.verify_list"))
+    if decision == "return" and not note:
+        flash("Say why the delivery is sent back, so the donor knows what to fix.", "warning")
+        return redirect(url_for("resources.verify_list"))
+    received = request.form.get("quantity_received", type=int)
+    if decision == "accept":
+        if received is None or received < 0:
+            received = res.quantity_available
+        before = res.quantity_available
+        res.quantity_available = received
+    res.verification_status = "received" if decision == "accept" else "returned"
+    res.delivery_note = note or None
+    res.delivery_checked_by_id, res.delivery_checked_at = current_user.id, utcnow()
+    if decision == "accept":
+        audit("Accepted donation delivery", res, f"{res.provider.full_name} · {received} {res.unit} of {res.name} received"
+              + (f" (pledged {before})" if received != before else "") + (f". {note}" if note else ""))
+        notify(res.provider, "Donation received",
+               f"The barangay received and accepted {received} {res.unit} of {res.name}. Thank you.",
+               url_for("resources.index"), "check")
+    else:
+        audit("Sent back donation delivery", res, f"{res.provider.full_name} · {res.name}. {note}")
+        notify(res.provider, "Donation sent back", f"The barangay sent back your {res.name}: {note}. "
+               "Edit the listing to pledge it again.", url_for("resources.edit", rid=res.id), "file")
+    db.session.commit()
+    flash("Delivery accepted." if decision == "accept" else "Delivery sent back. The donor was told why.", "success")
     return redirect(url_for("resources.verify_list"))
 
 
@@ -271,8 +317,9 @@ def needs():
 @roles_required(m.PROVIDER)
 def offer(req_id):
     req = db.session.get(m.AssistanceRequest, req_id)
-    res = Resource.query.filter_by(id=request.form.get("resource_id", type=int) or 0, provider_id=current_user.id,
-                                   verification_status="verified").first()
+    res = Resource.query.filter(Resource.id == (request.form.get("resource_id", type=int) or 0),
+                                Resource.provider_id == current_user.id,
+                                Resource.verification_status.in_(Resource.USABLE)).first()
     if (not req or req.status != m.ST_MATCHING or not res or res.category != req.category
             or current_user.status != "verified"
             or any(x.provider_id == current_user.id and x.status in ("offered", "declined", "not_used") for x in req.matches)):

@@ -91,7 +91,7 @@ def not_expired():
 def donor_listings(category):
     return (Resource.query.join(User, Resource.provider_id == User.id)
             .filter(Resource.category == category, Resource.is_active.is_(True), Resource.quantity_available > 0,
-                    Resource.verification_status == "verified",
+                    Resource.verification_status.in_(Resource.USABLE),
                     User.status == "verified", User.role == m.PROVIDER, not_expired())
             .all())
 
@@ -175,8 +175,8 @@ def recommend_path(req):
 
 def open_needs_for(provider):
     """Approved requests waiting for a donor where this donor has a fitting listing (for donor offers)."""
-    listings = [r for r in Resource.query.filter_by(provider_id=provider.id, is_active=True,
-                                                    verification_status="verified").filter(not_expired()).all()
+    listings = [r for r in Resource.query.filter_by(provider_id=provider.id, is_active=True)
+                .filter(Resource.verification_status.in_(Resource.USABLE), not_expired()).all()
                 if r.quantity_available > 0]
     out = []
     for req in Req.query.filter(Req.status == m.ST_MATCHING).order_by(Req.score_total.desc().nullslast()).all():

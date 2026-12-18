@@ -19,7 +19,9 @@ deployable on **Vercel**. The look follows the Figma Make prototype (teal palett
 
 **Donation verification.** A donor's new pledge (or a bigger quantity, a changed item, or a resubmitted pledge) waits
 as "Waiting for verification" and every official is notified. Any official (kagawad, secretary, captain, treasurer)
-verifies it or sends it back with a reason on **Verify donations** (`/resources/verify`). Unverified pledges are not
+verifies it or sends it back with a reason on **Verify donations** (`/resources/verify`). A verified pledge moves to
+**Deliveries to check**: when the items reach the barangay an official accepts what arrived (the quantity is corrected
+to what was received) or sends the delivery back with a reason. Pledges that are pending or sent back are not
 suggested, proposed, or offered.
 
 Donor listings record what is pledged and the **delivery date** when it reaches the barangay; food items also carry an
