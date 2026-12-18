@@ -346,23 +346,33 @@ class Resource(db.Model):
     delivery_date = db.Column(db.Date)
     is_food = db.Column(db.Boolean, default=False, nullable=False)
     expiry_date = db.Column(db.Date)
-    # A donor's listing must be verified by a barangay official before it can be matched or offered.
-    # pending | verified | rejected. Barangay stock is always verified.
+    # A donor's pledge goes through two checks by barangay officials:
+    #   pending -> (pledge verified) verified -> (items arrive, delivery checked) received
+    #   pending -> rejected (pledge sent back);  verified -> returned (delivery sent back)
+    # Only verified or received pledges can be matched or offered. Barangay stock is always verified.
     verification_status = db.Column(db.String(20), default="verified", nullable=False)
     verification_note = db.Column(db.Text)
     verified_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
     verified_at = db.Column(db.DateTime(timezone=True))
+    delivery_note = db.Column(db.Text)
+    delivery_checked_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    delivery_checked_at = db.Column(db.DateTime(timezone=True))
     updated_at = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     provider = db.relationship("User", foreign_keys=[provider_id])
     verified_by = db.relationship("User", foreign_keys=[verified_by_id])
+    delivery_checked_by = db.relationship("User", foreign_keys=[delivery_checked_by_id])
 
-    VERIFICATION_LABELS = {"pending": ("Waiting for verification", "amber"), "verified": ("Verified", "green"),
-                           "rejected": ("Not verified", "red")}
+    USABLE = ("verified", "received")
+    VERIFICATION_LABELS = {"pending": ("Pledge waiting for verification", "amber"),
+                           "verified": ("Verified, delivery to check", "blue"),
+                           "received": ("Delivered and accepted", "green"),
+                           "rejected": ("Pledge sent back", "red"),
+                           "returned": ("Delivery sent back", "red")}
 
     @property
     def is_verified(self):
-        return self.verification_status == "verified"
+        return self.verification_status in self.USABLE
 
     @property
     def verification_label(self):
@@ -616,6 +626,9 @@ ALTER TABLE resources ADD COLUMN IF NOT EXISTS verification_status varchar(20) N
 ALTER TABLE resources ADD COLUMN IF NOT EXISTS verification_note text;
 ALTER TABLE resources ADD COLUMN IF NOT EXISTS verified_by_id integer REFERENCES users (id);
 ALTER TABLE resources ADD COLUMN IF NOT EXISTS verified_at timestamptz;
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS delivery_note text;
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS delivery_checked_by_id integer REFERENCES users (id);
+ALTER TABLE resources ADD COLUMN IF NOT EXISTS delivery_checked_at timestamptz;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS reported_quantity integer;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS reported_note text;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS reported_at timestamptz;
