@@ -289,16 +289,52 @@ def check_delivery(rid):
     if decision == "accept":
         audit("Accepted donation delivery", res, f"{res.provider.full_name} · {received} {res.unit} of {res.name} received"
               + (f" (pledged {before})" if received != before else "") + (f". {note}" if note else ""))
+        stock, moved = add_to_barangay_stock(res)
         notify(res.provider, "Donation received",
                f"The barangay received and accepted {received} {res.unit} of {res.name}. Thank you.",
                url_for("resources.index"), "check")
+        if moved:
+            notify_role(m.TREASURER, "Donation added to barangay stock",
+                        f"{moved} {stock.unit} of {stock.name} from {res.provider.full_name} (now {stock.quantity_available}).",
+                        url_for("resources.index"), "resource")
     else:
         audit("Sent back donation delivery", res, f"{res.provider.full_name} · {res.name}. {note}")
         notify(res.provider, "Donation sent back", f"The barangay sent back your {res.name}: {note}. "
                "Edit the listing to pledge it again.", url_for("resources.edit", rid=res.id), "file")
     db.session.commit()
-    flash("Delivery accepted." if decision == "accept" else "Delivery sent back. The donor was told why.", "success")
+    flash("Delivery accepted and added to barangay stock." if decision == "accept"
+          else "Delivery sent back. The donor was told why.", "success")
     return redirect(url_for("resources.verify_list"))
+
+
+def add_to_barangay_stock(res):
+    """Move a received donation into barangay stock (Path A). Joins an existing stock item with the same name,
+    category and unit (and, for food, the same expiry date), or creates one. Units the donor already promised
+    to a request through an open match stay on the donor's listing for that match."""
+    from ..dss import committed_quantity
+    moved = max(res.quantity_available - committed_quantity(res.id), 0)
+    if not moved:
+        return None, 0
+    q = Resource.query.filter(Resource.provider_id.is_(None), db.func.lower(Resource.name) == res.name.lower(),
+                              Resource.category == res.category, db.func.lower(Resource.unit) == (res.unit or "").lower(),
+                              Resource.is_food.is_(res.is_food))
+    q = q.filter(Resource.expiry_date == res.expiry_date) if res.is_food else q
+    stock = q.order_by(Resource.id).first()
+    created = stock is None
+    if created:
+        stock = Resource(provider_id=None, name=res.name, category=res.category, unit=res.unit, quantity_available=0,
+                         coverage=res.coverage, is_food=res.is_food, expiry_date=res.expiry_date,
+                         notes=f"Donated by {res.provider.full_name}", is_simulated=res.is_simulated)
+        db.session.add(stock)
+    stock.is_active = True
+    stock.quantity_available += moved
+    res.quantity_available -= moved
+    res.delivery_note = ((res.delivery_note + " · ") if res.delivery_note else "") + f"{moved} {res.unit} added to barangay stock"
+    db.session.flush()
+    audit("Added donation to barangay stock", stock,
+          f"{moved} {stock.unit} of {stock.name} from {res.provider.full_name} (RSC-{res.id:04d}); now {stock.quantity_available}"
+          + (" · new stock item" if created else ""))
+    return stock, moved
 
 
 # ------------------------------------------------------------ donor offers
