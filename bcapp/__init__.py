@@ -1,8 +1,9 @@
 import logging
 import os
 import threading
+import time
 
-from flask import Flask, render_template
+from flask import Flask
 
 try:  # Local development only; on Vercel the environment variables are set by the platform.
     from dotenv import load_dotenv
@@ -62,31 +63,44 @@ def create_app(config_overrides=None):
     return app
 
 
+SETUP_RETRY_SECONDS = 60
+
+
 def _auto_setup(app):
     """Prepare the database (and storage bucket) once per server start, on the first request.
 
-    Idempotent and guarded by a Postgres advisory lock, so parallel cold starts are safe.
+    It runs before every other request hook, on a clean session, so the request never holds a lock that
+    the schema change waits for. It never blocks: when the schema is current it only reads the catalog;
+    when a change is needed and the tables are busy or another instance is applying it, it gives up
+    within seconds, lets the request go on, and tries again after SETUP_RETRY_SECONDS.
     Turn off with AUTO_SETUP=0 (for example once migrations are managed by hand).
     """
     if not app.config.get("AUTO_SETUP") or app.config.get("TESTING"):
         return
-    state = {"done": False}
+    state = {"done": False, "next_try": 0.0}
     lock = threading.Lock()
 
-    @app.before_request
     def _ensure_setup():
-        if state["done"]:
+        if state["done"] or time.monotonic() < state["next_try"]:
             return None
-        with lock:
+        if not lock.acquire(blocking=False):  # another thread of this instance is on it
+            return None
+        try:
             if state["done"]:
                 return None
             from .cli import setup
+            db.session.remove()  # start from a clean session: no open transaction, no row or table locks
             try:
-                log.info("setup: %s", setup(seed_demo=app.config.get("SEED_DEMO")))
+                log.info("setup: %s", setup(seed_demo=app.config.get("SEED_DEMO"), wait=False))
+                state["done"] = True
             except Exception:
-                log.exception("Automatic database setup failed")
-                db.session.rollback()
-                return render_template("error.html", code=503, title="The app can't reach its database",
-                                       message="Check DATABASE_URL in the hosting settings, then reload."), 503
-            state["done"] = True
+                log.exception("Automatic database setup did not finish; will retry in %ss", SETUP_RETRY_SECONDS)
+                state["next_try"] = time.monotonic() + SETUP_RETRY_SECONDS
+            finally:
+                db.session.remove()
+        finally:
+            lock.release()
         return None
+
+    # First in line: before the login check or anything else that touches the database.
+    app.before_request_funcs.setdefault(None, []).insert(0, _ensure_setup)
